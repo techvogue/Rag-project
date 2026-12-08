@@ -97,3 +97,16 @@ def test_eval_dataset_matches_its_documents():
         case = json.loads(line)
         if "evidence" in case:
             assert contains((folder / f"{case['doc']}.txt").read_text(encoding="utf-8"), case["evidence"])
+
+
+def test_chat_messages_are_sealed_per_document():
+    from app.models.qna_model import QAItem
+    from app.services.qna_history_service import _open, _seal
+    key = b"k" * 32
+    sealed = _seal(key, "doc-1", QAItem(question="secret question", answer="secret answer"))
+    assert sealed.startswith("c1:") and "secret" not in sealed
+    assert _open(key, "doc-1", sealed).answer == "secret answer"
+    with pytest.raises(Exception):
+        _open(key, "doc-2", sealed)  # Can't be moved to another document
+    with pytest.raises(Exception):
+        _open(b"x" * 32, "doc-1", sealed)  # Wrong password

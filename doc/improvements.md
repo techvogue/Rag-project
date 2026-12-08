@@ -12,7 +12,7 @@ This document outlines ways to improve the project, enhance its performance, mod
 
 ### 2. Conversational Memory
 - **Previous**: The backend treated each question as isolated, without remembering past context.
-- **Completed Upgrade**: Integrated native conversational memory. The backend now retrieves the last 3 QA interactions from the MongoDB `QADocument` and automatically injects them into the LLM's prompt as chat history.
+- **Completed Upgrade**: Integrated native conversational memory. The backend now retrieves the last 3 QA interactions from the MongoDB `chat_messages` collection (one record per message) and automatically injects them into the LLM's prompt as chat history.
 
 ### 3. Real-Time Chat UX (Streaming)
 - **Previous**: Standard REST calls where the frontend waited 5-10 seconds for the entire LLM response.

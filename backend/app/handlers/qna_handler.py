@@ -10,7 +10,7 @@ from app.models.qna_model import QAItem
 from app.models.user_model import User
 from app.services.document_pipeline_service import ensure_index
 from app.services.llm_service import stream_answer
-from app.services.qna_history_service import add_to_history, load_history
+from app.services.qna_history_service import add_to_history, chat_key, load_history
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +22,10 @@ async def process_qa_stream(
     full_answer = ""
 
     try:
-        # Load the history FIRST so we can use it as memory
-        _, items = await load_history(document_id, password)
+        # Derived once, used to read the history and to save the new answer
+        key = await chat_key(document_id, password) if password else None
+        # The last few messages are the chat memory
+        items = await load_history(document_id, password, limit=3, key=key)
         await ensure_index(document, password)
         async for chunk in stream_answer(question, document_id, items, password):
             full_answer += chunk
@@ -41,7 +43,7 @@ async def process_qa_stream(
         answer=full_answer,
         timestamp=datetime.now(timezone.utc),
         sources=None,
-    ), password)
+    ), key)
 
     # $inc, so concurrent requests don't overwrite the user record
     await (await get_db())["users"].update_one(
