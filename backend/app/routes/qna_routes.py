@@ -1,13 +1,13 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.config import ASK_PER_DAY, ASK_PER_MINUTE
 from app.handlers.qna_handler import process_qa_stream
 from app.models.user_model import User
 from app.schemas.qna_schema import QAAskRequest, QAItemSchema
-from app.services.qna_history_service import load_history
+from app.services.qna_history_service import MAX_HISTORY, load_history
 from app.utils.document_access import get_owned_document, require_ready, require_unlocked
 from app.utils.get_current_user import get_current_user
 from app.utils.rate_limit import DAY, MINUTE, enforce_rate_limit
@@ -34,11 +34,11 @@ async def ask_question(
     )
 
 
-async def _history(document_id: str, current_user: User, token: Optional[str]):
+async def _history(document_id: str, current_user: User, token: Optional[str], limit: int):
     document = await get_owned_document(document_id, current_user)
     password = require_unlocked(document, current_user, token)
     try:
-        _, items = await load_history(str(document.id), password)
+        items = await load_history(str(document.id), password, limit=limit)
     except ValueError:
         raise HTTPException(status_code=403, detail="Could not decrypt the chat history.")
     return items
@@ -51,15 +51,16 @@ async def get_recent_qnas(
     x_unlock_token: Optional[str] = Header(None),
 ):
     # Return the 3 most recent Q&As
-    items = await _history(document_id, current_user, x_unlock_token)
-    return list(reversed(items))[:3]
+    items = await _history(document_id, current_user, x_unlock_token, limit=3)
+    return list(reversed(items))
 
 
 @router.get("/qnaAll", response_model=List[QAItemSchema])
 async def get_all_qnas(
     document_id: str,
+    limit: int = Query(MAX_HISTORY, ge=1, le=MAX_HISTORY),
     current_user: User = Depends(get_current_user),
     x_unlock_token: Optional[str] = Header(None),
 ):
-    # Items are stored in order, oldest first
-    return await _history(document_id, current_user, x_unlock_token)
+    # The most recent `limit` messages, oldest first
+    return await _history(document_id, current_user, x_unlock_token, limit)

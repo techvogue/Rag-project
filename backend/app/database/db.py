@@ -44,7 +44,11 @@ async def create_indexes(database):
     wanted = [
         ("users", [("email", 1)], {"unique": True, "collation": EMAIL_COLLATION, "name": "email_unique"}),
         ("documents", [("user_id", 1), ("created_at", -1)], {}),
-        ("qa_pairs", [("document_id", 1)], {}),
+        ("qa_pairs", [("document_id", 1)], {}),  # Old chat format, moved on first visit
+        ("chat_messages", [("document_id", 1), ("created_at", -1), ("_id", -1)], {}),
+        ("chat_messages", [("legacy_key", 1)], {
+            "unique": True, "partialFilterExpression": {"legacy_key": {"$exists": True}}, "name": "legacy_key_unique",
+        }),
         ("jobs", [("state", 1), ("created_at", 1)], {}),
         # MongoDB deletes these records once they expire
         ("rate_limits", [("expires_at", 1)], {"expireAfterSeconds": 0}),

@@ -13,6 +13,8 @@ class QAItem(BaseModel):
 
 
 class QADocument(Document):
+    """Old format: a whole chat in one record. Kept only to move old chats into
+    the chat_messages collection (see qna_history_service)."""
     document_id: str
     total_qas: int = 0
     qas: List[QAItem] = []

@@ -87,7 +87,8 @@ def test_confidential_document_is_encrypted_and_locked(
     token = opened["unlock_token"]
     assert ask(browser, doc_id, token).status_code == 200
     assert ask(browser, doc_id, token).status_code == 200
-    assert "para one" not in str(client.portal.call(database["qa_pairs"].find_one))
+    stored_chat = client.portal.call(database["chat_messages"].find_one)
+    assert stored_chat["data"].startswith("c1:") and "para one" not in str(stored_chat)
     chats = browser.get(f"/api/qnaAll?document_id={doc_id}", headers={"X-Unlock-Token": token}).json()
     assert len(chats) == 2
 
@@ -141,7 +142,7 @@ def test_delete_removes_everything(client, signup, run_jobs, fake_llm, database,
     ask(browser, doc_id)
     assert browser.delete(f"/api/documents/{doc_id}").status_code == 200
     assert client.portal.call(database["documents"].count_documents, {}) == 0
-    assert client.portal.call(database["qa_pairs"].count_documents, {}) == 0
+    assert client.portal.call(database["chat_messages"].count_documents, {}) == 0
     assert indexes == {}
 
 
