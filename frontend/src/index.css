@@ -1,2 +1,18 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&display=swap');
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:is(.dark *));
+
+@layer utilities {
+  .font-logo {
+    font-family: 'Outfit', sans-serif;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-white dark:bg-black text-gray-900 dark:text-zinc-50 antialiased selection:bg-black selection:text-white dark:selection:bg-white dark:selection:text-black;
+    transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
+  }
+}

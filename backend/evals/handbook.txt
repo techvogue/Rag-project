@@ -1,0 +1,21 @@
+Northwind Robotics Employee Handbook (fictional test document)
+
+Leave. Full-time employees receive 24 days of paid annual leave each calendar year. Up to 6 unused days may be carried over, and carried-over days expire on 31 March. Requests longer than 10 working days need approval from a director.
+
+Sick leave. Employees must tell their manager before 09:30 on the first day of absence. A medical certificate is required after 3 consecutive days.
+
+Remote work. Employees may work remotely for up to 3 days per week. Remote work from another country is limited to 20 working days per year and requires form RW-7.
+
+Equipment. Each engineer receives a laptop with a budget of 2,200 euros. Laptops are replaced every 4 years. Lost equipment must be reported to the service desk within 24 hours at extension 5512.
+
+Expenses. Meals during business travel are reimbursed up to 45 euros per day. Receipts must be submitted within 30 days. Flights longer than 6 hours may be booked in premium economy.
+
+Training. Every employee has a yearly training budget of 1,500 euros. Unused training budget does not carry over. Conference travel is paid from the department budget instead.
+
+Security. Passwords must have at least 14 characters. Visitors must be escorted on floors 3 and 4. Suspicious email must be forwarded to the security team, led by Priya Raman.
+
+Performance. Reviews take place in April and October. Salary changes resulting from the April review take effect on 1 July.
+
+Parental leave. Parents receive 16 weeks of fully paid leave, which must start within 12 months of the birth or adoption.
+
+Notice period. The notice period is 1 month during probation and 3 months afterwards. Probation lasts 6 months.

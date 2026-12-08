@@ -1,0 +1,30 @@
+# Uses paid Cohere calls, so it only runs when started by hand.
+# Needs the repository secret COHERE_API_KEY.
+name: RAG evaluation
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements.txt
+      - run: python -m evals.run_eval --judge
+        env:
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rag-results
+          path: backend/evals/results

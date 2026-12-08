@@ -1,16 +1,24 @@
+import logging
+logger = logging.getLogger(__name__)
+
 import os
-from motor.motor_asyncio import AsyncIOMotorClient
 from beanie import init_beanie
+from pymongo import AsyncMongoClient
+from pymongo.collation import Collation
+from pymongo.errors import PyMongoError
 from app.models.user_model import User  # Beanie Document class for User
 from app.models.document_model import DocumentModel  # Beanie Document class for Document
-from app.models.qna_model import QADocument, QAItem
+from app.models.qna_model import QADocument
 from typing import Optional
 from dotenv import load_dotenv
 
 load_dotenv()
 
+# Emails are matched and kept unique regardless of case
+EMAIL_COLLATION = Collation(locale="en", strength=2)
+
 # Global variable to hold the database client
-db_client: Optional[AsyncIOMotorClient] = None
+db_client: Optional[AsyncMongoClient] = None
 
 # Initialize the MongoDB client
 async def connect_to_mongo():
@@ -19,8 +27,8 @@ async def connect_to_mongo():
     MONGO_DB = os.getenv("MONGO_DB")
     if not mongo_uri:
         raise ValueError("MongoDB URI is missing in environment variables.")
-    db_client = AsyncIOMotorClient(mongo_uri)
-    print(f"Connected to MongoDB")
+    db_client = AsyncMongoClient(mongo_uri, serverSelectionTimeoutMS=10000)
+    logger.info("Connected to MongoDB")
 
     # Initialize Beanie with the database and models (User and Document)
     if not MONGO_DB:
@@ -29,13 +37,32 @@ async def connect_to_mongo():
     # Bind the Beanie Document classes (User, DocumentModel) to the collection
     models = [User, DocumentModel, QADocument]  # List of Beanie Document classes
     await init_beanie(database, document_models=models)
-    print(f"Beanie initialized with database: {database.name}")
+    await create_indexes(database)
+    logger.info(f"Beanie initialized with database: {database.name}")
+
+async def create_indexes(database):
+    wanted = [
+        ("users", [("email", 1)], {"unique": True, "collation": EMAIL_COLLATION, "name": "email_unique"}),
+        ("documents", [("user_id", 1), ("created_at", -1)], {}),
+        ("qa_pairs", [("document_id", 1)], {}),
+        ("jobs", [("state", 1), ("created_at", 1)], {}),
+        # MongoDB deletes these records once they expire
+        ("rate_limits", [("expires_at", 1)], {"expireAfterSeconds": 0}),
+        ("revoked_sessions", [("expires_at", 1)], {"expireAfterSeconds": 0}),
+    ]
+    for collection, keys, options in wanted:
+        try:
+            await database[collection].create_index(keys, **options)
+        except PyMongoError:
+            # For example duplicate emails in older data; fix them and restart
+            logger.exception("Could not create index on %s", collection)
 
 # Disconnect the MongoDB client
 async def disconnect_from_mongo():
     global db_client
     if db_client:
-        db_client.close()
+        await db_client.close()
+        db_client = None
 
 # Get the database client
 async def get_db():

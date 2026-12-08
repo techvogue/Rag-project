@@ -1,0 +1,28 @@
+# Direct dependencies. After editing, regenerate requirements.txt:
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.13 --python-platform x86_64-unknown-linux-gnu --generate-hashes
+fastapi
+uvicorn
+pymongo>=4.13
+beanie==2.0.0
+pydantic
+email-validator
+python-dotenv
+python-multipart
+pyjwt
+argon2-cffi
+bcrypt
+cryptography
+httpx
+aiohttp
+python-magic
+yt-dlp
+pypdf
+docx2txt
+numpy
+faiss-cpu
+langchain-core
+langchain-text-splitters
+langchain-community==0.4.2
+langchain-cohere==0.6.0
+rank-bm25
+sentry-sdk

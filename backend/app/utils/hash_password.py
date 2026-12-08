@@ -1,8 +1,7 @@
-import bcrypt
+from argon2 import PasswordHasher
+
+_hasher = PasswordHasher()
+
 
 def hash_password(password: str) -> str:
-    salt = bcrypt.gensalt(rounds=10)
-    hashed_password = bcrypt.hashpw(password.encode('utf-8'), salt)
-    return hashed_password.decode('utf-8')
-
-
+    return _hasher.hash(password)

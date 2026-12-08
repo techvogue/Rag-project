@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Query
 from beanie import PydanticObjectId
 
 from typing import List
@@ -11,20 +11,14 @@ router = APIRouter()
 
 @router.get("/documents", response_model=List[DocumentResponse])
 async def get_all_user_documents(
-    skip: int = 0, limit: int = 5,
+    skip: int = Query(0, ge=0), limit: int = Query(5, ge=1, le=100),
     current_user: User = Depends(get_current_user)
 ):
-    try:
-        return await fetch_user_documents(current_user, skip, limit)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return await fetch_user_documents(current_user, skip, limit)
 
 @router.get("/documents/{id}", response_model=DocumentResponse)
 async def get_single_document(id: PydanticObjectId, current_user: User = Depends(get_current_user)):
-    try:
-        return await fetch_document_by_id(id, current_user)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return await fetch_document_by_id(id, current_user)
     
 
 @router.delete("/documents/{id}")
@@ -33,5 +27,5 @@ async def delete_document(id: PydanticObjectId, current_user: User = Depends(get
 
 
 @router.post("/documents/{id}/unlock", response_model=UnlockDocumentResponse)
-async def unlock_document(id: PydanticObjectId, request: UnlockDocumentRequest):
-    return await unlock_document_handler(id, request)
+async def unlock_document(id: PydanticObjectId, request: UnlockDocumentRequest, current_user: User = Depends(get_current_user)):
+    return await unlock_document_handler(id, request, current_user)

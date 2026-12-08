@@ -4,26 +4,27 @@ InsightFlow is an intelligent web application that transcribes, summarizes, and 
 
 ## 🚀 Key Features
 - **Conversational Memory**: The AI remembers previous context within a session, making follow-up questions feel natural.
-- **Real-Time Streaming UX**: Answers are streamed token-by-token using Server-Sent Events (SSE), just like ChatGPT.
+- **Real-Time Streaming UX**: Answers are streamed token-by-token as they are generated.
 - **Hybrid Search (FAISS + BM25)**: Combines semantic vector search with keyword search using a custom Reciprocal Rank Fusion (RRF) algorithm for bulletproof accuracy.
 - **Inline Source Citations**: The AI explicitly cites its sources in its answers and provides a formatted list of document snippets it used.
 - **Modern Chat Interface**: A beautiful, responsive frontend with markdown support and message bubbles.
 - **Semantic Chunking**: Intelligently splits documents using LangChain's `RecursiveCharacterTextSplitter` (size 500, overlap 50) to preserve contextual meaning.
 - **Transcribe & Summarize**: Extract text from audio and video files via AssemblyAI and summarize large meetings instantly.
-- **Security & Privacy**: Document confidentiality via AES-256 encryption.
+- **Security & Privacy**: Confidential documents are encrypted with AES-256-GCM.
 
 ## 🛠 Tech Stack
 - **Frontend**: React 19, Vite, TypeScript, Tailwind CSS v4, React-Markdown
 - **Backend**: FastAPI (Python), LangChain
-- **Database**: MongoDB (Motor & Beanie ODM)
+- **Database**: MongoDB (PyMongo Async & Beanie ODM)
 - **Vector Search**: FAISS & rank_bm25 (Hybrid Ensemble Retrieval)
-- **AI/LLM APIs**: AssemblyAI, Cohere (`embed-english-v3.0`), AI21
+- **AI/LLM APIs**: AssemblyAI, Cohere (`embed-english-v3.0`)
 - **Deployment**: Render (backend), Vercel (frontend)
 
 ## ⚙️ Setup Instructions
 
 ### Prerequisites
-- Python 3.8+
+- Python 3.11+
+- ffmpeg and libmagic
 - Node.js 16+
 - MongoDB instance
 - AssemblyAI and Cohere API keys
@@ -43,7 +44,7 @@ InsightFlow is an intelligent web application that transcribes, summarizes, and 
    ```bash
    pip install -r requirements.txt
    ```
-4. Set up your `.env` file with the required API keys (Cohere, AssemblyAI, etc.) and MongoDB URI.
+4. Copy `.env.example` to `.env` and fill it in.
 5. Run the backend server:
    ```bash
    uvicorn app.main:app --reload
@@ -72,8 +73,9 @@ Detailed architectural explanations and phase plans are located in the `doc/` di
 - [Future Improvements & Phase Plan](doc/improvements.md)
 
 ## 🔐 Security
-- All sensitive data is encrypted using AES-256.
-- JWT-based authentication for secure access.
+- Confidential documents, their search index and chats are encrypted with AES-256-GCM.
+- Sessions use HttpOnly cookies with CSRF protection and server-side logout.
+- See [Deployment](doc/deployment.md) before going live.
 
 ## 🤝 Contribution
 Contributions are welcome! Please open issues or submit pull requests for improvements or bug fixes.

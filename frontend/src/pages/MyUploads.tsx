@@ -1,11 +1,9 @@
-// src/pages/MyUploads.tsx
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
-import Header from '../components/Header'
-import Spinner from '../components/Spinner' // ✅ Import Spinner
-import Cookies from 'js-cookie'
+import { api } from '../lib/api'
+import Spinner from '../components/Spinner'
 import { toast } from 'react-toastify'
+import { FileText, Trash2, MessageSquare } from 'lucide-react'
 
 interface Document {
   id: string
@@ -21,17 +19,12 @@ const MyUploads = () => {
   const [page, setPage] = useState(1)
   const limit = 5
 
-  const token = Cookies.get('token')
 
   const fetchDocuments = async (currentPage: number) => {
     setLoading(true)
     try {
       const skip = (currentPage - 1) * limit
-      const response = await axios.get(`${import.meta.env.VITE_API_BASE_URL}/documents?skip=${skip}&limit=${limit}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
+      const response = await api.get(`/documents?skip=${skip}&limit=${limit}`)
       setDocuments(response.data)
     } catch (error) {
       console.error('Failed to fetch documents:', error)
@@ -44,91 +37,103 @@ const MyUploads = () => {
     fetchDocuments(page)
   }, [page])
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (!window.confirm("Are you sure you want to delete this document?")) return;
     try {
-      // Send delete request to backend
-      const response = await axios.delete(`${import.meta.env.VITE_API_BASE_URL}/documents/${id}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-      
-      // Show success toast
+      const response = await api.delete(`/documents/${id}`)
       toast.success(response.data.message || 'Document deleted successfully.')
-  
-      // Auto-refresh the documents by re-fetching them
       fetchDocuments(page)
     } catch (error) {
-      // Show error toast
       toast.error("Failed to delete document.")
       console.error("Failed to delete document:", error)
     }
   }
-  
 
   return (
-    <>
-      <Header />
-      <div className="min-h-screen bg-gray-50">
-        <main className="p-4">
-          <h2 className="text-2xl font-bold text-gray-700 mb-6">My Uploads</h2>
+    <div className="flex-1 overflow-y-auto px-4 py-10 md:py-12 bg-white dark:bg-black transition-colors">
+      <div className="max-w-[800px] mx-auto w-full flex flex-col">
+        <h1 className="text-[28px] font-semibold tracking-tight text-gray-900 dark:text-zinc-50 mb-10">My Uploads</h1>
 
-          {loading ? (
-            <Spinner message="Loading documents..." /> // ✅ Spinner here
-          ) : (
-            <>
-              {documents.length > 0 ? (
-                documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="border border-gray-300 p-4 mb-4 rounded-lg shadow-sm"
-                  >
-                    <p><strong>Alias:</strong> {doc.alias}</p>
-                    <p><strong>File Type:</strong> {doc.filetype}</p>
-                    <p><strong>Created At:</strong> {new Date(doc.created_at).toLocaleDateString()}</p>
-                    <div className="flex space-x-4 mt-4">
-                      <button
-                        onClick={() => navigate(`/chats/${doc.id}`)}
-                        className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
-                      >
-                        Go to Q&A
-                      </button>
-                      <button
-                        onClick={() => handleDelete(doc.id)}
-                        className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"
-                      >
-                        Delete
-                      </button>
+        {loading ? (
+          <div className="flex justify-center py-24">
+            <Spinner />
+          </div>
+        ) : documents.length > 0 ? (
+          <div className="flex flex-col space-y-0 border-t border-gray-200 dark:border-zinc-800 transition-colors">
+            {documents.map((doc) => (
+              <div
+                key={doc.id}
+                onClick={() => navigate(`/chats/${doc.id}`)}
+                className="flex items-center justify-between py-5 border-b border-gray-200 dark:border-zinc-800 group cursor-pointer hover:bg-gray-50/50 dark:hover:bg-zinc-900/30 transition-colors -mx-4 px-4 rounded-xl"
+              >
+                <div className="flex items-center space-x-5">
+                  <div className="w-10 h-10 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 flex items-center justify-center text-gray-500 dark:text-zinc-400 shrink-0 transition-colors">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-medium text-[16px] text-gray-900 dark:text-zinc-100 line-clamp-1">{doc.alias}</h3>
+                    <div className="flex items-center text-[14px] text-gray-500 dark:text-zinc-400 mt-1 space-x-2.5">
+                      <span className="uppercase tracking-wider font-semibold">{doc.filetype}</span>
+                      <span>&bull;</span>
+                      <span>{new Date(doc.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span>
                     </div>
                   </div>
-                ))
-              ) : (
-                <p className="text-gray-500">No documents found.</p>
-              )}
+                </div>
 
-              {/* Pagination Controls */}
-              <div className="flex justify-center space-x-4 mt-8">
+                <div className="flex items-center space-x-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); navigate(`/chats/${doc.id}`) }}
+                    className="p-2.5 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-lg transition-colors"
+                    title="Open Chat"
+                  >
+                    <MessageSquare className="w-5 h-5" />
+                  </button>
+                  <button
+                    onClick={(e) => handleDelete(doc.id, e)}
+                    className="p-2.5 text-gray-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors"
+                    title="Delete Document"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {/* Pagination */}
+            <div className="flex items-center justify-between py-6 mt-4">
+              <span className="text-[14px] font-medium text-gray-500 dark:text-zinc-400">Page {page}</span>
+              <div className="flex space-x-3">
                 <button
                   onClick={() => setPage(page - 1)}
                   disabled={page === 1}
-                  className="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg border border-gray-200 dark:border-zinc-800 text-gray-700 dark:text-zinc-300 text-[14px] font-medium hover:bg-gray-50 dark:hover:bg-zinc-900 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
                 >
                   Previous
                 </button>
-                <span className="px-4 py-2">Page {page}</span>
                 <button
                   onClick={() => setPage(page + 1)}
                   disabled={documents.length < limit}
-                  className="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg border border-gray-200 dark:border-zinc-800 text-gray-700 dark:text-zinc-300 text-[14px] font-medium hover:bg-gray-50 dark:hover:bg-zinc-900 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
                 >
                   Next
                 </button>
               </div>
-            </>
-          )}
-        </main>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center text-center py-24 space-y-4">
+            <div className="text-gray-400 dark:text-zinc-600">
+              <FileText className="w-10 h-10" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-gray-900 dark:text-zinc-100 font-medium text-[16px]">No documents yet</p>
+              <p className="text-gray-500 dark:text-zinc-400 text-[15px]">Upload a file or link to get started.</p>
+            </div>
+          </div>
+        )}
       </div>
-    </>
+    </div>
   )
 }
 

@@ -1,84 +1,93 @@
 import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
-import Cookies from 'js-cookie'
-import axios from 'axios'
+import { useAuth } from '../context/AuthContext'
+import { api, errorMessage } from '../lib/api'
+import { ArrowRight } from 'lucide-react'
+import { AuthLayout } from '../components/AuthLayout'
 
 const Login = () => {
   const navigate = useNavigate()
+  const { setUser } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  const handleLogin = async () => {
+  const handleLogin = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    setError('')
+    setLoading(true)
+
     try {
-      const response = await axios.post(`${import.meta.env.VITE_API_BASE_URL}/login`, {
-        email,
-        password,
-      })
-      
-
-      const data = response.data
-
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(data.detail || 'Login failed')
-      }
-
-      // Save token and user data in cookies
-      Cookies.set('token', data.user.token, { expires: 7 }) // token expires in 7 days
-      Cookies.set('user', JSON.stringify(data.user), { expires: 7 }) // store user data for 7 days
-
-      // Navigate to home after successful login
-      navigate('/home')
+      const response = await api.post(`/login`, { email, password })
+      setUser(response.data.user)
+      navigate('/')
     } catch (err) {
-      console.error('Login error:', err)
-      if (err instanceof Error) {
-        alert(err.message)
-      } else {
-        alert('An unknown error occurred')
-      }
+      setError(errorMessage(err, 'Login failed. Please try again.'))
+    } finally {
+      setLoading(false)
     }
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100">
-      {/* Header */}
-      <div className="w-full flex justify-between p-4 bg-white shadow-md">
-        <div className="font-bold text-xl text-gray-700">AI Q&A Tool</div>
-      </div>
+    <AuthLayout>
+          <div className="text-center space-y-3">
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Welcome back</h1>
+            <p className="text-gray-500 dark:text-zinc-400 text-[15px]">Log in to your account to continue</p>
+          </div>
 
-      {/* Form */}
-      <div className="w-full max-w-sm p-6 bg-white shadow-lg rounded-lg space-y-6">
-        <h2 className="text-2xl font-bold text-center text-gray-700">Login</h2>
-        <input
-          type="email"
-          placeholder="Email"
-          className="w-full p-3 border border-gray-300 rounded-md"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          className="w-full p-3 border border-gray-300 rounded-md"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <button
-          onClick={handleLogin}
-          className="w-full bg-blue-500 text-white py-3 rounded-md hover:bg-blue-600"
-        >
-          Login
-        </button>
-        <div className="text-center text-gray-600">
-          Don't have an account?{' '}
-          <button
-            onClick={() => navigate('/signup')}
-            className="text-blue-500 hover:underline"
-          >
-            Sign up
-          </button>
-        </div>
-      </div>
-    </div>
+          {error && (
+            <div className="p-4 text-[14px] text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-100 dark:border-red-900/50 rounded-xl font-medium">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div className="space-y-5">
+              <div>
+                <label className="block text-[14px] font-medium text-gray-700 dark:text-zinc-300 mb-2">Email address</label>
+                <input
+                  type="email"
+                  placeholder="name@example.com"
+                  className="w-full h-12 px-4 bg-white dark:bg-black border border-gray-300 dark:border-zinc-700 rounded-xl text-[15px] focus:outline-none focus:ring-1 focus:ring-black focus:border-black dark:focus:ring-white dark:focus:border-white transition-colors dark:placeholder-zinc-500"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[14px] font-medium text-gray-700 dark:text-zinc-300 mb-2">Password</label>
+                <input
+                  type="password"
+                  placeholder="••••••••"
+                  className="w-full h-12 px-4 bg-white dark:bg-black border border-gray-300 dark:border-zinc-700 rounded-xl text-[15px] focus:outline-none focus:ring-1 focus:ring-black focus:border-black dark:focus:ring-white dark:focus:border-white transition-colors dark:placeholder-zinc-500"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || !email || !password}
+              className="w-full flex items-center justify-center space-x-2 bg-black dark:bg-white text-white dark:text-black h-12 rounded-xl text-[15px] font-medium hover:bg-gray-800 dark:hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors mt-2"
+            >
+              <span>{loading ? 'Logging in...' : 'Log in'}</span>
+              {!loading && <ArrowRight className="w-5 h-5" />}
+            </button>
+          </form>
+
+          <div className="text-center text-[15px] text-gray-500 dark:text-zinc-400 pt-2">
+            Don't have an account?{' '}
+            <button
+              onClick={() => navigate('/signup')}
+              className="text-black dark:text-white font-medium hover:underline focus:outline-none"
+            >
+              Sign up
+            </button>
+          </div>
+    </AuthLayout>
   )
 }
 
