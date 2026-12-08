@@ -5,7 +5,7 @@
 InsightFlow follows a modern decoupled architecture:
 1. **Client Layer**: A React-based SPA interacting with the backend via RESTful API calls using Axios.
 2. **API Layer**: FastAPI serves as the entry point, handling routing, authentication (JWT), and request validation.
-3. **Data Processing Layer**: Responsible for extracting text, fetching videos, and interacting with third-party APIs (AssemblyAI, Cohere, AI21).
+3. **Data Processing Layer**: Responsible for extracting text, fetching videos, and interacting with third-party APIs (AssemblyAI, Cohere).
 4. **Data Persistence Layer**: 
     - **MongoDB**: Stores user information, document metadata, chat histories, and encrypted transcripts.
     - **FAISS**: Stores mathematical vector embeddings for fast semantic similarity search.

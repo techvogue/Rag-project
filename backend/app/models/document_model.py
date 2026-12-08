@@ -3,7 +3,7 @@
 from beanie import Document, PydanticObjectId
 from pydantic import Field
 from typing import Optional, Literal
-from datetime import datetime
+from datetime import datetime, timezone
 
 class DocumentModel(Document):
     user_id: PydanticObjectId  # Retrieved using get_current_user
@@ -12,7 +12,7 @@ class DocumentModel(Document):
     summary: Optional[str] = Field(None, description="Optional summary of the document")
     transcription: Optional[str] = Field(None, description="Transcript if audio/video")
 
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     filelink: Optional[str] = Field(None, description="Link to file (only for link uploads)")
     filetype: Literal["audio", "video", "document"] = Field(..., description="Type of the uploaded file")
@@ -22,11 +22,15 @@ class DocumentModel(Document):
         None, description="Required only when document is confidential"
     )
 
+    # Documents created before background processing have no status and are ready
+    status: Literal["queued", "processing", "ready", "failed"] = "ready"
+    error: Optional[str] = None
+
     class Settings:
         name = "documents"
 
     class Config:
-        schema_extra = {
+        json_schema_extra = {
             "example": {
                 "user_id": "660d13e90dcf4455e7c1234f",
                 "alias": "project_notes_march",

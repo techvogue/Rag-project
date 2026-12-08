@@ -1,41 +1,66 @@
-import jwt
-from jwt import ExpiredSignatureError, InvalidTokenError
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
-import os
 
-class AuthMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app, skip_paths=None):
-        super().__init__(app)
-        self.skip_paths = set(skip_paths or [])
-        self.secret_key = os.getenv("JWT_SECRET")
-        self.algorithm = os.getenv("JWT_ALGORITHM")
+from app.config import FRONTEND_ORIGINS, MAX_BODY_MB
+from app.utils.session import SESSION_COOKIE, read_session
 
-    async def dispatch(self, request: Request, call_next):
-        path = request.url.path.rstrip("/")
+PUBLIC_PATHS = {"/", "/livez", "/readyz", "/publichealth", "/api/login", "/api/signup", "/api/logout"}
+DOCS_PATHS = {"/docs", "/openapi.json"}  # not registered in production
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+MAX_BODY_BYTES = MAX_BODY_MB * 1024 * 1024
 
-        # ✅ Always allow OPTIONS (for CORS preflight)
-        if request.method == "OPTIONS":
-            return await call_next(request)
 
-        # ✅ Allow whitelisted paths
-        if path in self.skip_paths:
-            return await call_next(request)
+class BodyTooLarge(Exception):
+    pass
 
-        # 🔐 JWT check
-        auth_header = request.headers.get("Authorization")
-        if not auth_header or not auth_header.startswith("Bearer "):
-            return JSONResponse({"error": "Missing or malformed token"}, status_code=401)
 
-        token = auth_header.split(" ")[1]
+class AuthMiddleware:
+    """Runs before the body is read: size limit, CSRF check, then the session cookie."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        connection = HTTPConnection(scope)
+        headers = connection.headers
+        path = scope["path"].rstrip("/") or "/"
+
+        async def reject(status: int, detail: str):
+            await JSONResponse({"detail": detail}, status_code=status)(scope, receive, send)
+
+        length = headers.get("content-length", "0")
+        if not length.isdigit() or int(length) > MAX_BODY_BYTES:
+            return await reject(413, "Request is too large.")
+
+        if scope["method"] not in SAFE_METHODS:
+            # Other sites can't send this header without a CORS preflight, which only
+            # our own origins pass
+            if headers.get("x-requested-with") != "insightflow":
+                return await reject(403, "Missing X-Requested-With header.")
+            origin = headers.get("origin")
+            if origin and origin not in FRONTEND_ORIGINS:
+                return await reject(403, "Origin is not allowed.")
+
+        claims = read_session(connection.cookies.get(SESSION_COOKIE))
+        if claims:
+            scope.setdefault("state", {})["session"] = claims
+        elif path not in PUBLIC_PATHS | DOCS_PATHS and scope["method"] != "OPTIONS":
+            return await reject(401, "Please log in.")
+
+        received = 0
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > MAX_BODY_BYTES:
+                raise BodyTooLarge()
+            return message
 
         try:
-            payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
-            request.state.user = payload
-        except ExpiredSignatureError:
-            return JSONResponse({"error": "Token expired"}, status_code=401)
-        except InvalidTokenError:
-            return JSONResponse({"error": "Invalid token"}, status_code=401)
-
-        return await call_next(request)
+            await self.app(scope, limited_receive, send)
+        except BodyTooLarge:
+            await reject(413, "Request is too large.")

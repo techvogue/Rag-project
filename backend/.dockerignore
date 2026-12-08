@@ -1,0 +1,6 @@
+*
+!app
+!requirements.txt
+!run_server.py
+app/vectorstore/indexes
+**/__pycache__

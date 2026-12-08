@@ -1,38 +1,43 @@
-from app.database.db import get_db
-from app.models.user_model import User
-from app.schemas.auth_schema import UserResponse
+from typing import Optional
+
 from bson import ObjectId
+from bson.errors import InvalidId
+from pymongo.errors import DuplicateKeyError
 
-# Ensure to await get_db and use the database connection
-async def create_user(user_data: User) -> UserResponse:
-    db = await get_db()  # Await the database connection
-    user_collection = db["users"]
-    user_dict = user_data.model_dump(exclude_unset=True)  # Use Pydantic's dict method
-    result = await user_collection.insert_one(user_dict)
+from app.database.db import EMAIL_COLLATION, get_db
+from app.models.user_model import User
 
-    return UserResponse(
-        id=str(user_data.id),
-        name=user_data.name,
-        email=user_data.email,
-        token=None,
-        created_at=user_data.created_at,
-        documents=user_data.documents or []  # Ensure documents are included if necessary
+
+def _to_user(data: Optional[dict]) -> Optional[User]:
+    if not data:
+        return None
+    data["id"] = str(data.pop("_id"))
+    return User(**data)
+
+
+async def create_user(user_data: dict) -> Optional[User]:
+    """Returns None if the email is already taken."""
+    try:
+        await (await get_db())["users"].insert_one(user_data)
+    except DuplicateKeyError:
+        return None
+    return _to_user(dict(user_data))
+
+
+async def get_user_by_email(email: str) -> Optional[User]:
+    db = await get_db()
+    return _to_user(await db["users"].find_one({"email": email}, collation=EMAIL_COLLATION))
+
+
+async def get_user_by_id(user_id: str) -> Optional[User]:
+    try:
+        object_id = ObjectId(user_id)
+    except InvalidId:
+        return None
+    return _to_user(await (await get_db())["users"].find_one({"_id": object_id}))
+
+
+async def set_password_hash(user_id, hashed_password: str) -> None:
+    await (await get_db())["users"].update_one(
+        {"_id": ObjectId(str(user_id))}, {"$set": {"password": hashed_password}}
     )
-
-async def get_user_by_email(email: str) -> User:
-    db = await get_db() 
-    user_collection = db["users"]
-    user_data = await user_collection.find_one({"email": email})
-    if user_data:
-        user_data["id"] = str(user_data.pop("_id"))
-        return User(**user_data)
-    return None
-
-async def get_user_by_id(user_id: str) -> User:
-    db = await get_db()  # Await the database connection
-    user_collection = db["users"]
-    user_data = await user_collection.find_one({"_id": ObjectId(user_id)})
-    if user_data:
-        user_data["id"] = str(user_data.pop("_id"))
-        return User(**user_data)
-    return None

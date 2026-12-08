@@ -1,30 +1,40 @@
+import os
+
 import yt_dlp
 
-async def download_youtube_audio(link: str) -> str:
-    output_path = "/tmp/%(id)s.%(ext)s"
+from app.utils.errors import ProcessingError
 
-    ydl_opts = {
-        'format': 'bestaudio/best',
-        'outtmpl': output_path,
-        'postprocessors': [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
-            'preferredquality': '192',
+MAX_BYTES = 100 * 1024 * 1024
+MAX_DURATION_SECONDS = 3 * 3600
+
+
+def download_youtube_audio(link: str, directory: str) -> str:
+    """Blocks, so call it with run_in_threadpool. ffmpeg must be on PATH."""
+    options = {
+        "format": "bestaudio/best",
+        "outtmpl": os.path.join(directory, "youtube.%(ext)s"),
+        "postprocessors": [{
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": "192",
         }],
-        'ffmpeg_location': '/usr/bin/ffmpeg',
-        'postprocessor_args': [
-            '-loglevel', 'error'  # Optional: reduces noise
-        ],
-        'quiet': False,
-        'no_warnings': True,
+        "noplaylist": True,
+        "max_filesize": MAX_BYTES,
+        "socket_timeout": 30,
+        "quiet": True,
+        "no_warnings": True,
     }
-    if(has_audio_stream(link)):
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info_dict = ydl.extract_info(link, download=True)
-            audio_path = ydl.prepare_filename(info_dict).rsplit(".", 1)[0] + ".mp3"
-            return audio_path
-
-def has_audio_stream(link: str) -> bool:
-    with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+    with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(link, download=False)
-        return any(f.get('acodec') != 'none' for f in info.get('formats', []))
+        if info.get("is_live"):
+            raise ProcessingError("Live streams are not supported.")
+        if (info.get("duration") or 0) > MAX_DURATION_SECONDS:
+            raise ProcessingError("The video is longer than 3 hours.")
+        if not any(f.get("acodec") != "none" for f in info.get("formats", [])):
+            raise ProcessingError("The video has no audio.")
+        ydl.download([link])
+
+    path = os.path.join(directory, "youtube.mp3")
+    if not os.path.exists(path):
+        raise ProcessingError("The video could not be downloaded or is too large.")
+    return path

@@ -1,14 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import axios from "axios";
+import { api, API_BASE, CSRF_HEADERS, notifySessionExpired } from '../lib/api'
 import Spinner from "../components/Spinner";
-import Cookies from "js-cookie";
 import { useParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import Header from "../components/Header";
-import ReactMarkdown from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
+import SafeMarkdown from "../components/SafeMarkdown";
 import "highlight.js/styles/github-dark.css";
-import { Send, Bot, User as UserIcon, FileText, ChevronDown, ChevronUp, Lock } from "lucide-react";
+import { Send, Lock, FileText } from "lucide-react";
+import { useTheme } from '../context/ThemeContext'
 
 interface QAItem {
   question: string;
@@ -21,10 +19,10 @@ interface DocumentDetails {
   filetype: string;
   created_at: string;
   transcription?: string;
-  is_confidential: string; 
+  is_confidential: string;
+  status: "queued" | "processing" | "ready" | "failed";
+  error?: string | null;
 }
-
-const token = Cookies.get("token");
 
 const Chats: React.FC = () => {
   const { documentId } = useParams<{ documentId: string }>();
@@ -33,14 +31,12 @@ const Chats: React.FC = () => {
   const [qas, setQas] = useState<QAItem[]>([]);
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
-
   const [unlock, setUnlock] = useState(false);
+  const [unlockToken, setUnlockToken] = useState<string | null>(null);
   const [unlockPassword, setUnlockPassword] = useState("");
-  const [showDocDetails, setShowDocDetails] = useState(false);
+  const { isDark } = useTheme();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const API_BASE = import.meta.env.VITE_API_BASE_URL;
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -51,57 +47,73 @@ const Chats: React.FC = () => {
   }, [qas]);
 
   useEffect(() => {
-    const fetchDocumentDetails = async () => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const load = async (firstLoad: boolean) => {
       try {
-        setLoading(true);
-        const res = await axios.get(`${API_BASE}/documents/${documentId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setDocumentDetails(res.data);
+        const res = await api.get(`/documents/${documentId}`);
+        if (cancelled) return;
+        const details: DocumentDetails = res.data;
+        setDocumentDetails(details);
+        if (details.status === "queued" || details.status === "processing") {
+          timer = setTimeout(() => load(false), 4000);
+        } else if (details.status === "ready" && details.is_confidential !== "yes") {
+          // Confidential chats are loaded after unlocking
+          const chats = await api.get(`/qnaAll?document_id=${documentId}`);
+          if (!cancelled) setQas(chats.data);
+        }
       } catch (error) {
-        console.error("Error fetching document details:", error);
+        console.error("Error loading document:", error);
+        // Keep checking after a failed poll
+        if (!cancelled && !firstLoad) timer = setTimeout(() => load(false), 10000);
       } finally {
-        setLoading(false);
-      }
-    };
-    
-    // Also load initial chats
-    const loadChats = async () => {
-      try {
-        const res = await axios.get(`${API_BASE}/qnaAll?document_id=${documentId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setQas(res.data);
-      } catch (error) {
-        console.error("Error loading chats:", error);
+        if (!cancelled && firstLoad) setLoading(false);
       }
     };
 
-    fetchDocumentDetails();
-    loadChats();
-  }, [documentId, API_BASE]);
+    if (documentId) {
+      // Never carry one document's chats or unlock state over to another
+      setDocumentDetails(null);
+      setQas([]);
+      setUnlock(false);
+      setUnlockToken(null);
+      setUnlockPassword("");
+      setLoading(true);
+      load(true);
+    }
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [documentId]);
+
+  const setLastAnswer = (next: string | ((current: string) => string)) => {
+    setQas((prev) =>
+      prev.map((qa, i) =>
+        i === prev.length - 1
+          ? { ...qa, answer: typeof next === "function" ? next(qa.answer) : next }
+          : qa
+      )
+    );
+  };
 
   const handleAsk = async () => {
-    if (!question.trim()) return;
-
-    if (documentDetails?.is_confidential === "yes" && !unlock) {
-      toast.warning("Unlock this document to start asking questions.");
-      return;
-    }
+    if (!question.trim() || sending) return;
 
     const currentQuestion = question;
     setQuestion("");
-    setSending(true);
-
-    // Optimistically add user question (without answer yet)
     setQas((prev) => [...prev, { question: currentQuestion, answer: "" }]);
+    setSending(true);
 
     try {
       const res = await fetch(`${API_BASE}/ask`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          ...CSRF_HEADERS,
+          ...(unlockToken ? { "X-Unlock-Token": unlockToken } : {}),
         },
         body: JSON.stringify({
           document_id: documentId,
@@ -109,203 +121,213 @@ const Chats: React.FC = () => {
         }),
       });
 
+      if (res.status === 403 && documentDetails?.is_confidential === "yes") {
+        // The unlock expired: hide the content and ask for the password again
+        setUnlock(false);
+        setUnlockToken(null);
+        setQas([]);
+        setQuestion(currentQuestion);
+        toast.error("Session expired. Unlock the document again.");
+        return;
+      }
+      if (res.status === 401) {
+        notifySessionExpired();
+        return;
+      }
+      if (res.status === 429) {
+        setLastAnswer("Too many requests. Please try again later.");
+        return;
+      }
       if (!res.ok) throw new Error("Network response was not ok");
 
-      const reader = res.body?.getReader();
-      const decoder = new TextDecoder();
-      let done = false;
+      if (!res.body) throw new Error("Response has no body");
 
-      while (!done && reader) {
-        const { value, done: readerDone } = await reader.read();
-        done = readerDone;
-        if (value) {
-          const chunk = decoder.decode(value, { stream: true });
-          
-          setQas((prev) => {
-            const updated = [...prev];
-            const lastMsg = updated[updated.length - 1];
-            updated[updated.length - 1] = {
-              ...lastMsg,
-              answer: (lastMsg.answer || "") + chunk,
-            };
-            return updated;
-          });
-        }
+      // The backend streams the answer as plain text
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let aiResponse = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        aiResponse += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        setLastAnswer(aiResponse);
+        if (done) break;
       }
-      
+
+      if (!aiResponse) setLastAnswer("No answer was returned. Please try again.");
     } catch (error) {
       console.error("Error asking question:", error);
-      toast.error("Failed to get an answer.");
-      // Remove optimistic update on failure
-      setQas((prev) => prev.slice(0, -1));
+      setLastAnswer(
+        (partial) => `${partial ? `${partial}\n\n` : ""}Failed to generate an answer. Please try again.`
+      );
+      toast.error("Failed to generate answer");
     } finally {
       setSending(false);
     }
   };
 
   const handleUnlock = async () => {
-    if (!unlockPassword.trim()) {
-      toast.error("Please enter a password.");
-      return;
-    }
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      const res = await axios.post(`${API_BASE}/documents/${documentId}/unlock`, {
+      const res = await api.post(`/documents/${documentId}/unlock`, {
         password: unlockPassword,
-      }, { headers });
-      const { summary, transcription } = res.data;
-      setDocumentDetails(prev => ({
-        ...prev!,
-        summary: summary,
-        transcription: transcription,
-      }));
+      });
+      setDocumentDetails((prev) => prev ? { ...prev, summary: res.data.summary, transcription: res.data.transcription } : prev);
+      const chats = await api.get(`/qnaAll?document_id=${documentId}`, {
+        headers: { "X-Unlock-Token": res.data.unlock_token },
+      });
+      setQas(chats.data);
+      setUnlockToken(res.data.unlock_token);
+      setUnlockPassword("");
       setUnlock(true);
-      toast.success("Document unlocked successfully!");
+      toast.success("Unlocked successfully");
     } catch (error) {
-      toast.error("Failed to unlock document.");
-      console.error("Unlock error:", error);
+      console.error("Error unlocking document:", error);
+      const status = (error as { response?: { status?: number } }).response?.status;
+      toast.error(
+        status === 429 ? "Too many attempts. Try again later." : status === 403 ? "Invalid password" : "Could not unlock the document"
+      );
     }
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center h-screen bg-gray-50">
-        <Spinner message="Loading your chats" />
-      </div>
-    );
+    return <div className="h-full flex items-center justify-center bg-white dark:bg-black transition-colors"><Spinner /></div>;
   }
 
+  const isReady = documentDetails?.status === "ready";
+  const isLocked = isReady && documentDetails?.is_confidential === "yes" && !unlock;
+
   return (
-    <div className="flex flex-col h-screen bg-gray-50">
-      {/* Header Area */}
-      <div className="bg-white shadow-sm z-10 p-4 border-b">
-        <div className="max-w-4xl mx-auto flex justify-between items-center">
-            <Header />
-            <h1 className="text-xl font-semibold text-gray-800">InsightFlow Chat</h1>
-        </div>
+    <div className="flex flex-col h-full bg-white dark:bg-black relative font-sans transition-colors">
+      
+      <div className="absolute top-0 w-full flex justify-center z-10 pt-4 pointer-events-none">
+        {documentDetails && (
+          <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border border-gray-200 dark:border-zinc-800 px-4 py-2 rounded-full flex items-center space-x-2 text-[13px] font-medium text-gray-600 dark:text-zinc-400 shadow-sm pointer-events-auto transition-colors">
+            <FileText className="w-3.5 h-3.5" />
+            <span className="truncate max-w-[200px]">{documentDetails.alias}</span>
+          </div>
+        )}
       </div>
 
-      {/* Main Chat Area */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-8">
-        <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex-1 overflow-y-auto w-full flex flex-col items-center pt-20">
+        <div className="w-full max-w-[960px] px-4 md:px-8 flex flex-col space-y-10 pb-48">
           
-          {/* Document Context Accordion */}
-          {documentDetails && (
-            <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
-              <button 
-                onClick={() => setShowDocDetails(!showDocDetails)}
-                className="w-full p-4 flex justify-between items-center bg-gray-50 hover:bg-gray-100 transition"
-              >
-                <div className="flex items-center text-gray-700 font-medium">
-                  <FileText className="w-5 h-5 mr-2 text-blue-500" />
-                  {documentDetails.alias}
-                </div>
-                {showDocDetails ? <ChevronUp className="w-5 h-5 text-gray-500" /> : <ChevronDown className="w-5 h-5 text-gray-500" />}
-              </button>
-              
-              {showDocDetails && (
-                <div className="p-4 border-t text-sm text-gray-600 bg-white">
-                  {documentDetails.is_confidential === "yes" && !unlock ? (
-                     <div className="bg-red-50 p-4 rounded-lg border border-red-200">
-                        <div className="flex items-center text-red-600 font-medium mb-3">
-                            <Lock className="w-4 h-4 mr-2" /> This document is confidential.
-                        </div>
-                        <div className="flex gap-2">
-                            <input
-                                type="password"
-                                placeholder="Enter password"
-                                className="flex-1 border p-2 rounded-md focus:outline-none focus:ring-2 focus:ring-red-400"
-                                value={unlockPassword}
-                                onChange={(e) => setUnlockPassword(e.target.value)}
-                            />
-                            <button
-                                onClick={handleUnlock}
-                                className="bg-red-600 hover:bg-red-700 transition text-white px-4 py-2 rounded-md"
-                            >
-                                Unlock
-                            </button>
-                        </div>
-                     </div>
-                  ) : (
-                      <div className="space-y-3">
-                          <p><strong>Summary:</strong> {documentDetails.summary}</p>
-                      </div>
-                  )}
-                </div>
+          {documentDetails && !isReady && (
+            <div className="flex flex-col items-center justify-center h-[50vh] text-center space-y-3">
+              {documentDetails.status === "failed" ? (
+                <>
+                  <h2 className="text-xl font-medium text-gray-900 dark:text-zinc-50">Processing failed</h2>
+                  <p className="text-gray-500 dark:text-zinc-400 text-[16px]">{documentDetails.error}</p>
+                </>
+              ) : (
+                <>
+                  <Spinner />
+                  <p className="text-gray-500 dark:text-zinc-400 text-[16px]">Processing your document. This can take a few minutes.</p>
+                </>
               )}
             </div>
           )}
 
-          {/* Chat Messages */}
-          {qas.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-48 text-gray-400">
-              <Bot className="w-12 h-12 mb-3 text-gray-300" />
-              <p>No messages yet. Start a conversation!</p>
-            </div>
-          ) : (
-            <div className="space-y-6 pb-20">
-              {qas.map((qa, index) => (
-                <div key={index} className="space-y-6">
-                  {/* User Message */}
-                  <div className="flex justify-end">
-                    <div className="bg-blue-600 text-white p-4 rounded-2xl rounded-tr-none max-w-[85%] shadow-sm">
-                      <div className="flex items-center mb-1 text-blue-100 text-xs">
-                         <UserIcon className="w-3 h-3 mr-1" /> You
-                      </div>
-                      <p className="whitespace-pre-wrap">{qa.question}</p>
-                    </div>
-                  </div>
-
-                  {/* AI Message */}
-                  <div className="flex justify-start">
-                    <div className="bg-white border text-gray-800 p-5 rounded-2xl rounded-tl-none max-w-[85%] shadow-sm">
-                      <div className="flex items-center mb-2 text-gray-400 text-xs font-semibold uppercase tracking-wider">
-                         <Bot className="w-3 h-3 mr-1" /> InsightFlow AI
-                      </div>
-                      {qa.answer ? (
-                        <div className="prose prose-sm md:prose-base prose-blue max-w-none">
-                            <ReactMarkdown rehypePlugins={[rehypeHighlight]}>
-                              {qa.answer}
-                            </ReactMarkdown>
-                        </div>
-                      ) : (
-                        <div className="flex items-center space-x-2 h-6">
-                           <div className="w-2 h-2 bg-gray-300 rounded-full animate-bounce"></div>
-                           <div className="w-2 h-2 bg-gray-300 rounded-full animate-bounce" style={{ animationDelay: "0.2s" }}></div>
-                           <div className="w-2 h-2 bg-gray-300 rounded-full animate-bounce" style={{ animationDelay: "0.4s" }}></div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+          {isLocked && (
+             <div className="border border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-900/50 p-8 rounded-2xl flex flex-col items-center justify-center space-y-5 max-w-sm mx-auto w-full mt-12 transition-colors">
+                <Lock className="w-7 h-7 text-gray-900 dark:text-zinc-100" />
+                <div className="text-center space-y-1">
+                    <h3 className="text-[16px] font-semibold text-gray-900 dark:text-zinc-50">Confidential Document</h3>
+                    <p className="text-[14px] text-gray-500 dark:text-zinc-400">Enter password to unlock</p>
                 </div>
-              ))}
+                <div className="flex w-full mt-2">
+                    <input
+                        type="password"
+                        placeholder="Password"
+                        className="flex-1 h-11 px-4 border border-gray-300 dark:border-zinc-700 bg-white dark:bg-black rounded-l-xl text-[15px] focus:outline-none focus:border-gray-900 dark:focus:border-zinc-300 dark:placeholder-zinc-500 transition-colors"
+                        value={unlockPassword}
+                        onChange={(e) => setUnlockPassword(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleUnlock(); }}
+                    />
+                    <button
+                        onClick={handleUnlock}
+                        className="bg-black dark:bg-white text-white dark:text-black px-5 rounded-r-xl text-[15px] font-medium hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
+                    >
+                        Unlock
+                    </button>
+                </div>
+             </div>
+          )}
+
+          {isReady && !isLocked && (
+            <div className="flex flex-col space-y-10 w-full">
+              {qas.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-[50vh] text-center space-y-3">
+                  <h2 className="text-3xl font-medium text-gray-900 dark:text-zinc-50 tracking-tight">What can I help you with?</h2>
+                  <p className="text-gray-500 dark:text-zinc-400 text-[16px]">Ask a question about {documentDetails?.alias}</p>
+                </div>
+              ) : (
+                qas.map((qa, index) => (
+                  <div key={index} className="flex flex-col space-y-8 w-full">
+                    {/* User Message */}
+                    <div className="flex justify-end w-full">
+                      <div className="bg-gray-100 dark:bg-zinc-800 text-gray-900 dark:text-zinc-100 px-5 py-3.5 rounded-2xl max-w-[85%] text-[16px] leading-relaxed transition-colors">
+                        {qa.question}
+                      </div>
+                    </div>
+
+                    {/* AI Message */}
+                    <div className="flex justify-start w-full">
+                      <div className="text-gray-900 dark:text-zinc-100 text-[16px] leading-relaxed w-full transition-colors">
+                        {qa.answer ? (
+                          <div className={`prose prose-p:my-3 prose-pre:my-5 prose-pre:bg-gray-50 dark:prose-pre:bg-zinc-900 prose-pre:border prose-pre:border-gray-200 dark:prose-pre:border-zinc-800 prose-pre:p-5 prose-pre:rounded-xl prose-pre:text-[14px] prose-code:text-gray-900 dark:prose-code:text-zinc-100 prose-code:bg-gray-100 dark:prose-code:bg-zinc-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded max-w-none break-words ${isDark ? 'prose-invert' : ''}`}>
+                            <SafeMarkdown>
+                              {qa.answer}
+                            </SafeMarkdown>
+                          </div>
+                        ) : (
+                          <div className="flex items-center space-x-1.5 h-7 opacity-60">
+                             <div className="w-2 h-2 bg-gray-900 dark:bg-white rounded-full animate-pulse"></div>
+                             <div className="w-2 h-2 bg-gray-900 dark:bg-white rounded-full animate-pulse delay-150"></div>
+                             <div className="w-2 h-2 bg-gray-900 dark:bg-white rounded-full animate-pulse delay-300"></div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
               <div ref={messagesEndRef} />
             </div>
           )}
         </div>
       </div>
 
-      {/* Input Area */}
-      <div className="bg-white border-t p-4 z-10 w-full shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-        <div className="max-w-3xl mx-auto relative flex items-center">
-          <input
-            type="text"
-            placeholder="Ask a question about this document..."
-            className="flex-1 border bg-gray-50 border-gray-200 p-4 pr-14 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition shadow-inner"
+      <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-white via-white dark:from-black dark:via-black to-transparent pt-10 pb-6 md:pb-8 flex justify-center px-4 transition-colors">
+        <div className="w-full max-w-[960px] relative flex items-end bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-2xl shadow-sm focus-within:border-gray-900 dark:focus-within:border-zinc-400 transition-colors">
+          <textarea
+            rows={1}
+            placeholder="Message Insightflow..."
+            className="flex-1 max-h-52 min-h-[56px] resize-none bg-transparent py-4 pl-5 pr-14 text-[16px] focus:outline-none text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-500 leading-relaxed"
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleAsk(); }}
-            disabled={sending || (documentDetails?.is_confidential === "yes" && !unlock)}
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              e.target.style.height = "auto";
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 208)}px`;
+            }}
+            onKeyDown={(e) => { 
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleAsk(); 
+              }
+            }}
+            disabled={sending || !isReady || isLocked}
           />
-          <button
-            className={`absolute right-2 p-2 rounded-xl transition ${
-                sending || !question.trim() ? "text-gray-400 bg-gray-100 cursor-not-allowed" : "bg-blue-600 text-white hover:bg-blue-700 shadow-md"
-            }`}
-            onClick={handleAsk}
-            disabled={sending || !question.trim() || (documentDetails?.is_confidential === "yes" && !unlock)}
-          >
-            <Send className="w-5 h-5" />
-          </button>
+          <div className="absolute right-2.5 bottom-2.5 flex items-center">
+            <button
+              className={`p-2 rounded-xl transition-colors flex items-center justify-center ${
+                  sending || !question.trim() ? "bg-gray-100 dark:bg-zinc-800 text-gray-400 dark:text-zinc-600" : "bg-black dark:bg-white text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200"
+              }`}
+              onClick={handleAsk}
+              disabled={sending || !question.trim() || !isReady || isLocked}
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

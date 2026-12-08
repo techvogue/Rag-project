@@ -1,76 +1,60 @@
-import requests
-import time
+import asyncio
+import logging
 import os
+import time
+
+import httpx
+from dotenv import load_dotenv
+from fastapi.concurrency import run_in_threadpool
+
+from app.utils.errors import ProcessingError
+
+load_dotenv()
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.assemblyai.com"
-API_KEY = os.getenv("ASSEMBLYAI_API_KEY")  # Make sure to set your API key as an environment variable
-HEADERS = {"authorization": API_KEY}
+POLL_SECONDS = 3
+DEADLINE_SECONDS = 30 * 60
+TIMEOUT = httpx.Timeout(60, connect=10)
 
-async def upload_to_assemblyai(filepath: str) -> str:
-    """
-    Upload a local audio file to AssemblyAI and return the upload URL.
-    """
+
+async def _read_chunks(filepath: str):
     with open(filepath, "rb") as f:
-        response = requests.post(f"{BASE_URL}/v2/upload", headers=HEADERS, data=f)
+        while chunk := await run_in_threadpool(f.read, 1048576):
+            yield chunk
 
-    if response.status_code != 200:
-        print(f"Upload error: {response.status_code}, {response.text}")
+
+async def transcribe_with_assemblyai(audio_path: str) -> str:
+    """Transcribes a local audio file via AssemblyAI and returns the text."""
+    api_key = os.getenv("ASSEMBLYAI_API_KEY")
+    if not api_key:
+        raise RuntimeError("ASSEMBLYAI_API_KEY is not set.")
+
+    async with httpx.AsyncClient(base_url=BASE_URL, headers={"authorization": api_key}, timeout=TIMEOUT) as client:
+        response = await client.post("/v2/upload", content=_read_chunks(audio_path))
         response.raise_for_status()
 
-    return response.json()["upload_url"]
-
-async def transcribe_with_assemblyai(audio_source: str) -> str:
-    """
-    Transcribe audio file via AssemblyAI API and return the transcript.
-
-    Args:
-        audio_source (str): Path to local file or public URL of the audio.
-
-    Returns:
-        str: Transcription text from AssemblyAI.
-    """
-    # Step 0: If local file, upload it to get a URL
-    if os.path.exists(audio_source):
-        print("Uploading local file to AssemblyAI...")
-        audio_url = await upload_to_assemblyai(audio_source)
-    else:
-        audio_url = audio_source
-
-    data = {
-        "audio_url": audio_url,
-        "speaker_labels": True
-    }
-
-    # Step 1: Send a transcription request
-    response = requests.post(f"{BASE_URL}/v2/transcript", headers=HEADERS, json=data)
-
-    if response.status_code != 200:
-        print(f"Error: {response.status_code}, Response: {response.text}")
+        response = await client.post(
+            "/v2/transcript",
+            json={"audio_url": response.json()["upload_url"], "speaker_labels": True},
+        )
         response.raise_for_status()
+        transcript_id = response.json()["id"]
 
-    # Get the transcript ID
-    transcript_json = response.json()
-    transcript_id = transcript_json["id"]
+        deadline = time.monotonic() + DEADLINE_SECONDS
+        while time.monotonic() < deadline:
+            try:
+                response = await client.get(f"/v2/transcript/{transcript_id}")
+                response.raise_for_status()
+                transcript = response.json()
+            except (httpx.HTTPError, ValueError):
+                # A failed poll is harmless; restarting the job would pay for it twice
+                logger.warning("Transcript poll failed, will retry")
+            else:
+                if transcript["status"] == "completed":
+                    return transcript.get("text") or ""
+                if transcript["status"] == "error":
+                    raise ProcessingError("The audio could not be transcribed.")
+            await asyncio.sleep(POLL_SECONDS)
 
-    # Step 2: Poll for the transcription result
-    polling_endpoint = f"{BASE_URL}/v2/transcript/{transcript_id}"
-
-    while True:
-        transcript = requests.get(polling_endpoint, headers=HEADERS).json()
-
-        if transcript["status"] == "completed":
-            full_transcript = transcript["text"]
-            print(f"\nFull Transcript: \n\n{full_transcript}")
-
-            if 'utterances' in transcript:
-                print("\nSpeaker Segmentation:\n")
-                for utterance in transcript["utterances"]:
-                    print(f"Speaker {utterance['speaker']}: {utterance['text']}\n")
-
-            return full_transcript
-
-        elif transcript["status"] == "error":
-            raise RuntimeError(f"Transcription failed: {transcript['error']}")
-
-        else:
-            time.sleep(3)
+    raise ProcessingError("Transcription took too long.")

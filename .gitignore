@@ -1,0 +1,24 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Old document indexes (contain user document text)
+backend/app/vectorstore/indexes/
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+
+# Logs
+*.log
+
+# Node
+node_modules/
+dist/
+
+# Evaluation output
+backend/evals/results/

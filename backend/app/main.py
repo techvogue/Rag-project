@@ -1,72 +1,77 @@
-import os
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware import Middleware
+import asyncio
+import logging
 from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware import Middleware
 
-from app.routes.include_routers import include_routers
+from app.config import FRONTEND_ORIGINS, IS_PRODUCTION, RUN_WORKER, validate_config
+from app.database.db import connect_to_mongo, disconnect_from_mongo, get_db
 from app.middlewares.auth_middleware import AuthMiddleware
-from app.database.db import connect_to_mongo, disconnect_from_mongo
-from dotenv import load_dotenv
+from app.middlewares.request_middleware import RequestMiddleware
+from app.routes.include_routers import include_routers
+from app.services.job_service import run_worker
+from app.utils.observability import setup_observability
 
-load_dotenv()
+setup_observability()
+logger = logging.getLogger(__name__)
 
-# 1. Load frontend URL from env or fallback for debugging
-frontend_url = os.getenv("FRONTEND_URL", "https://insightfloww.vercel.app")
-origins = [frontend_url]
-
-# 2. CORS must be placed before any custom blocking middleware
+# Order matters: CORS wraps auth so that rejected requests still get CORS headers
 middleware = [
+    Middleware(RequestMiddleware),
     Middleware(
         CORSMiddleware,
-        allow_origins=origins,
+        allow_origins=FRONTEND_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "X-Requested-With", "X-Unlock-Token"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     ),
-    Middleware(
-        AuthMiddleware,
-        skip_paths=[
-            "/", "/publichealth", "/api/login", "/api/signup", "/docs", "/openapi.json"
-        ]
-    )
+    Middleware(AuthMiddleware),
 ]
 
-# 3. Lifecycle hooks for DB
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_config()
     await connect_to_mongo()
+    worker = asyncio.create_task(run_worker()) if RUN_WORKER else None
     yield
+    if worker:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
     await disconnect_from_mongo()
 
-# 4. App initialization
-app = FastAPI(lifespan=lifespan, middleware=middleware)
 
-# 5. Logging origin header (for debugging on Render)
-@app.middleware("http")
-async def log_origin(request: Request, call_next):
-    print("Incoming Origin:", request.headers.get("origin"))
-    response = await call_next(request)
-    return response
-
-# 6. Explicit OPTIONS route to test preflight (optional but helps debugging)
-@app.options("/api/login")
-async def preflight_login():
-    return JSONResponse(content={"message": "Preflight OK"})
-
-# 7. Mount your routers
+app = FastAPI(
+    title="InsightFlow",
+    lifespan=lifespan,
+    middleware=middleware,
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None,
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
+)
 app.include_router(include_routers)
 
-# 8. Public test routes
+
 @app.get("/")
 def root():
-    return {"message": "Welcome to the MongoDB-connected FastAPI app!"}
+    return {"name": "InsightFlow API"}
 
+
+@app.get("/livez")
 @app.get("/publichealth")
-async def public_health_check():
-    return {"status": "Public Route healthy"}
+async def live():
+    return {"status": "ok"}
 
-@app.get("/protectedhealth")
-async def protected_health_check():
-    return {"status": "Protected Route healthy"}
+
+@app.get("/readyz")
+async def ready():
+    try:
+        await asyncio.wait_for((await get_db()).command("ping"), 3)
+    except Exception:
+        logger.exception("Readiness check failed")
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ok"}

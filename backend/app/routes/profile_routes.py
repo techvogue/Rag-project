@@ -9,7 +9,7 @@ router = APIRouter()
 
 @router.get("/profile", response_model=ProfileSummary)
 async def get_profile_summary(current_user: User = Depends(get_current_user)):
-    total_uploads = await DocumentModel.find(DocumentModel.user_id == current_user.id).count() or 0
+    total_uploads = await DocumentModel.find({"user_id": current_user.id}).count() or 0
     total_qna = current_user.total_qna or 0
 
     total_documents = await DocumentModel.find({

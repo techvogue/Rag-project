@@ -1,46 +1,49 @@
-from app.services.llm_service import stream_answer
-from app.services.fallback_service import fallback_answer
-from app.models.qna_model import QADocument, QAItem
+import logging
 from datetime import datetime, timezone
+from typing import Optional
+
+from bson import ObjectId
+
+from app.database.db import get_db
+from app.models.document_model import DocumentModel
+from app.models.qna_model import QAItem
 from app.models.user_model import User
+from app.services.document_pipeline_service import ensure_index
+from app.services.llm_service import stream_answer
+from app.services.qna_history_service import add_to_history, load_history
 
-async def process_qa_stream(document_id: str, question: str, current_user: User):
-    # Fetch or create the document for storing Q&A FIRST so we can use it as memory
-    qaDocument = await QADocument.find_one(QADocument.document_id == str(document_id))
-    if not qaDocument:
-        qaDocument = QADocument(
-            document_id=str(document_id),
-            qas=[],
-            total_qas=0
-        )
+logger = logging.getLogger(__name__)
 
+
+async def process_qa_stream(
+    document: DocumentModel, question: str, current_user: User, password: Optional[str] = None
+):
+    document_id = str(document.id)
     full_answer = ""
-    used_fallback = False
-    
+
     try:
-        # Stream chunks from the LLM service
-        async for chunk in stream_answer(question, str(document_id), qaDocument.qas):
+        # Load the history FIRST so we can use it as memory
+        _, items = await load_history(document_id, password)
+        await ensure_index(document, password)
+        async for chunk in stream_answer(question, document_id, items, password):
             full_answer += chunk
-            yield chunk 
-    except Exception as e:
-        print(f"LLM error: {e}")
-        fallback = await fallback_answer(question)
-        full_answer = fallback
-        used_fallback = True
-        yield fallback
+            yield chunk
+    except Exception:
+        logger.exception("Answer generation failed")
+        prefix = "\n\n" if full_answer else ""
+        yield prefix + "Sorry, there was an issue generating the answer. Please try again later."
+        # Don't save failed answers; they would pollute the chat memory
+        return
 
     # Append the new QA pair to DB after streaming completes
-    qa_item = QAItem(
+    await add_to_history(document_id, QAItem(
         question=question,
         answer=full_answer,
         timestamp=datetime.now(timezone.utc),
-        used_fallback=used_fallback,
         sources=None,
+    ), password)
+
+    # $inc, so concurrent requests don't overwrite the user record
+    await (await get_db())["users"].update_one(
+        {"_id": ObjectId(str(current_user.id))}, {"$inc": {"total_qna": 1}}
     )
-    qaDocument.qas.append(qa_item)
-    qaDocument.total_qas += 1
-    await qaDocument.save()
-    
-    # Also update user stats here since we no longer do it in the router
-    current_user.total_qna += 1
-    await current_user.save()

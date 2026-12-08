@@ -1,0 +1,66 @@
+# Deployment
+
+## Login cookies need one site
+
+The session is an HttpOnly cookie. Browsers increasingly block it when the frontend and API are on
+different sites, such as `*.vercel.app` and `*.onrender.com`. Choose one:
+
+1. **Own domain (recommended):** `app.example.com` for the frontend and `api.example.com` for the API.
+   Keep `COOKIE_SAMESITE=lax`.
+2. **Vercel rewrite:** set `VITE_API_BASE_URL=/api` and add this as the *first* entry of `rewrites` in
+   `frontend/vercel.json`, with your API address. Check that your plan's proxy limits allow 50 MB uploads
+   and long answers.
+
+   ```json
+   { "source": "/api/:path*", "destination": "https://YOUR-API-HOST/api/:path*" }
+   ```
+
+3. **Different sites (not recommended):** `COOKIE_SAMESITE=none`. Safari and others will not stay logged in.
+
+## Backend settings
+
+See `backend/.env.example`. In production set `ENVIRONMENT=production`, `FRONTEND_URL` and a random
+`JWT_SECRET`. Changing `JWT_SECRET` logs everyone out and fails waiting uploads.
+
+`TRUSTED_PROXY_COUNT` is the number of proxies that add to `X-Forwarded-For` before the app (the Vercel
+rewrite adds to it too). Too low and visitors share one limit; too high and they can fake their address.
+
+## Running
+
+```bash
+docker build -t insightflow-api backend
+docker run --env-file backend/.env -p 8000:8000 insightflow-api
+```
+
+For a separate worker, set `RUN_WORKER=false` on the API and run `python -m app.worker` from the same image.
+
+## Tests
+
+Most tests need a real MongoDB. Each test uses its own temporary database and drops it afterwards.
+
+```bash
+docker run -d --name insightflow-test-mongo -p 27017:27017 mongo:8
+cd backend
+pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+MONGO_TEST_URI=mongodb://localhost:27017 python -m pytest -q
+```
+
+Without `MONGO_TEST_URI`, the database tests are skipped. In CI (`CI=true`) they fail instead, so they can't be skipped unnoticed.
+
+## Monitoring
+
+- `/livez`: the process is up. `/readyz`: MongoDB is reachable.
+- Logs are JSON, with a request ID that is also returned as `X-Request-ID`.
+- Set `SENTRY_DSN` for error reports (no request bodies or local variables are sent).
+- Set up alerts for `/readyz`, 5xx rate, failed jobs, and spending limits at Cohere and AssemblyAI.
+
+## Backups
+
+Use MongoDB Atlas continuous backup, limit access with Atlas IP rules, and test a restore every quarter.
+Everything, including search indexes and waiting uploads, is in MongoDB.
+
+## RAG evaluation
+
+Run `python -m evals.run_eval --judge` in `backend` before changing the model, prompt, chunking or search.
+It uses paid Cohere calls. Thresholds are starting points; replace the sample data with documents and
+questions like your users'. The judge uses the same model as the answers, so review a sample by hand.

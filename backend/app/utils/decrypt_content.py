@@ -1,41 +1,33 @@
-from base64 import urlsafe_b64decode, urlsafe_b64encode
+from base64 import urlsafe_b64decode
+
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from cryptography.hazmat.backends import default_backend
-from app.utils.derive_key import derive_key
-import logging
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi.concurrency import run_in_threadpool
 
-async def decrypt_content(encrypted_data: str, password: str):
+from app.utils.derive_key import ITERATIONS, LEGACY_ITERATIONS, derive_key
+from app.utils.encrypt_content import VERSION, is_current_format
+
+
+async def decrypt_content(encrypted_data: str, password: str) -> str:
+    """Raises ValueError if the password is wrong or the data was changed."""
+    decrypt = _decrypt if is_current_format(encrypted_data) else _decrypt_legacy
     try:
-        # Fix padding and decode the encrypted data
-        padding = '=' * (4 - len(encrypted_data) % 4)  # Ensure correct padding
-        encrypted_data = encrypted_data + padding
-        
-        # Decode the base64-encoded data
-        decoded_data = urlsafe_b64decode(encrypted_data.encode())
+        return await run_in_threadpool(decrypt, encrypted_data, password)
+    except Exception:
+        raise ValueError("Incorrect password or corrupt data.") from None
 
-        # Extract salt, iv, and ciphertext
-        salt = decoded_data[:16]
-        iv = decoded_data[16:32]
-        ciphertext = decoded_data[32:]
 
-        # Derive the decryption key
-        key = derive_key(password, salt)
+def _decrypt(encrypted_data: str, password: str) -> str:
+    data = urlsafe_b64decode(encrypted_data[len(VERSION):])
+    salt, nonce, ciphertext = data[:16], data[16:28], data[28:]
+    key = derive_key(password, salt, ITERATIONS)
+    return AESGCM(key).decrypt(nonce, ciphertext, VERSION.encode()).decode("utf-8")
 
-        # Set up AES cipher
-        cipher = Cipher(algorithms.AES(key), modes.CFB(iv), backend=default_backend())
-        decryptor = cipher.decryptor()
 
-        # Decrypt the content
-        decrypted = decryptor.update(ciphertext) + decryptor.finalize()
-
-        try:
-            # Attempt to decode as a UTF-8 string
-            return decrypted.decode('utf-8')
-        except UnicodeDecodeError:
-            # If it's not UTF-8, return base64-encoded binary data
-            logging.warning("Decrypted content is binary. Returning base64-encoded binary data.")
-            return urlsafe_b64encode(decrypted).decode('utf-8')
-
-    except Exception as e:
-        logging.error("Error while decrypting content: %s", str(e), exc_info=True)
-        raise ValueError("Incorrect password or corrupt data.")
+def _decrypt_legacy(encrypted_data: str, password: str) -> str:
+    """Older AES-CFB data. It has no tamper check; unlocking re-encrypts it."""
+    data = urlsafe_b64decode(encrypted_data + "=" * (-len(encrypted_data) % 4))
+    salt, iv, ciphertext = data[:16], data[16:32], data[32:]
+    key = derive_key(password, salt, LEGACY_ITERATIONS)
+    decryptor = Cipher(algorithms.AES(key), modes.CFB(iv)).decryptor()
+    return (decryptor.update(ciphertext) + decryptor.finalize()).decode("utf-8")

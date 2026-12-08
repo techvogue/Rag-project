@@ -20,12 +20,12 @@ InsightFlow leverages a modern, robust, and scalable technology stack to ensure 
 
 ## Database & Storage
 - **Primary Database**: MongoDB
-- **ODM**: Beanie (Object-Document Mapper for Motor)
+- **ODM**: Beanie (Object-Document Mapper on PyMongo's async client)
 - **Vector Search Database**: FAISS (Facebook AI Similarity Search) - `IndexFlatL2`
 
 ## AI & Machine Learning
 - **Transcription**: AssemblyAI (for highly accurate, asynchronous audio transcription)
-- **LLM / Summarization**: Cohere, AI21
+- **LLM / Summarization**: Cohere
 - **Embeddings**: Cohere (`embed-english-v3.0`)
 - **Video Processing**: yt-dlp, moviepy
 

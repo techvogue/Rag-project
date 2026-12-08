@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime
 
@@ -10,7 +10,7 @@ class QAItemSchema(BaseModel):
     sources: Optional[List[str]] = None
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 class QADocumentSchema(BaseModel):
     document_id: str
@@ -18,4 +18,8 @@ class QADocumentSchema(BaseModel):
     qas: List[QAItemSchema]
 
     class Config:
-        orm_mode = True
+        from_attributes = True
+
+class QAAskRequest(BaseModel):
+    document_id: str
+    question: str = Field(..., min_length=1, max_length=4000)

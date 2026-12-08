@@ -1,65 +1,65 @@
-from fastapi import APIRouter, Depends, HTTPException
-from typing import List
-from beanie import PydanticObjectId
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from app.schemas.qna_schema import QAItemSchema
-from app.models.user_model import User
-from app.utils.get_current_user import get_current_user
+from app.config import ASK_PER_DAY, ASK_PER_MINUTE
 from app.handlers.qna_handler import process_qa_stream
-from app.models.document_model import DocumentModel
-from app.models.qna_model import QADocument
+from app.models.user_model import User
+from app.schemas.qna_schema import QAAskRequest, QAItemSchema
+from app.services.qna_history_service import load_history
+from app.utils.document_access import get_owned_document, require_ready, require_unlocked
+from app.utils.get_current_user import get_current_user
+from app.utils.rate_limit import DAY, MINUTE, enforce_rate_limit
 
 router = APIRouter()
 
+
 @router.post("/ask")
 async def ask_question(
-    body: dict,
-    current_user: User = Depends(get_current_user)
+    body: QAAskRequest,
+    current_user: User = Depends(get_current_user),
+    x_unlock_token: Optional[str] = Header(None),
 ):
-    document_id_raw = body.get("document_id")
-    question = body.get("question")
-
-    if not document_id_raw or not question:
-        raise HTTPException(status_code=400, detail="Missing document_id or question")
-
-    try:
-        document_id = PydanticObjectId(document_id_raw)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid document ID format")
-
-    document = await DocumentModel.get(document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    if document.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Unauthorized access")
+    document = await get_owned_document(body.document_id, current_user)
+    require_ready(document)
+    password = require_unlocked(document, current_user, x_unlock_token)
+    await enforce_rate_limit("ask", current_user.id, ASK_PER_MINUTE, MINUTE)
+    await enforce_rate_limit("ask", current_user.id, ASK_PER_DAY, DAY)
 
     # Return the generator as a plain text stream
     return StreamingResponse(
-        process_qa_stream(document_id, question, current_user), 
-        media_type="text/plain"
+        process_qa_stream(document, body.question, current_user, password),
+        media_type="text/plain",
     )
 
+
+async def _history(document_id: str, current_user: User, token: Optional[str]):
+    document = await get_owned_document(document_id, current_user)
+    password = require_unlocked(document, current_user, token)
+    try:
+        _, items = await load_history(str(document.id), password)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Could not decrypt the chat history.")
+    return items
+
+
 @router.get("/qnaInitial", response_model=List[QAItemSchema])
-async def get_recent_qnas(document_id: str):
-    document = await QADocument.find_one(QADocument.document_id == document_id)
-
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-
+async def get_recent_qnas(
+    document_id: str,
+    current_user: User = Depends(get_current_user),
+    x_unlock_token: Optional[str] = Header(None),
+):
     # Return the 3 most recent Q&As
-    recent_qnas = sorted(document.qas, key=lambda qa: qa.timestamp, reverse=True)[:3]
-    return recent_qnas
+    items = await _history(document_id, current_user, x_unlock_token)
+    return list(reversed(items))[:3]
 
 
 @router.get("/qnaAll", response_model=List[QAItemSchema])
-async def get_all_qnas(document_id: str):
-    document = await QADocument.find_one(QADocument.document_id == document_id)
-
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    # Return all Q&As sorted by timestamp (oldest first)
-    all_qnas = sorted(document.qas, key=lambda qa: qa.timestamp)
-    return all_qnas
+async def get_all_qnas(
+    document_id: str,
+    current_user: User = Depends(get_current_user),
+    x_unlock_token: Optional[str] = Header(None),
+):
+    # Items are stored in order, oldest first
+    return await _history(document_id, current_user, x_unlock_token)

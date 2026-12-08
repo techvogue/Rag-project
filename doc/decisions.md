@@ -16,12 +16,12 @@ Handling audio transcription (AssemblyAI), video downloads, and LLM API calls is
 ---
 
 ## 2. Primary Database
-**Decision**: **MongoDB** (using Motor/Beanie ODM)
+**Decision**: **MongoDB** (using PyMongo Async/Beanie ODM)
 **Options Evaluated**:
 - *PostgreSQL / MySQL*: Relational databases are excellent for structured, tabular data.
 - *MongoDB*: A NoSQL document database.
 **Reasoning**:
-InsightFlow deals with unstructured and highly variable data (transcripts, dynamic document metadata, nested Q&A arrays, unknown chat lengths). A NoSQL document structure maps perfectly to this. Additionally, using `Motor` ensures that database interactions remain fully asynchronous, preventing event loop blocking. `Beanie` was chosen as the ODM because it integrates seamlessly with FastAPI's Pydantic models.
+InsightFlow deals with unstructured and highly variable data (transcripts, dynamic document metadata, nested Q&A arrays, unknown chat lengths). A NoSQL document structure maps perfectly to this. Additionally, using PyMongo's async client (which replaced the deprecated Motor) ensures that database interactions remain fully asynchronous, preventing event loop blocking. `Beanie` was chosen as the ODM because it integrates seamlessly with FastAPI's Pydantic models.
 
 ---
 
