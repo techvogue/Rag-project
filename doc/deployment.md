@@ -34,6 +34,18 @@ docker run --env-file backend/.env -p 8000:8000 insightflow-api
 
 For a separate worker, set `RUN_WORKER=false` on the API and run `python -m app.worker` from the same image.
 
+### Search cache
+
+Each API process keeps the built search indexes of recently used documents in memory, so follow-up
+questions skip downloading, decrypting and rebuilding the index. `SEARCH_CACHE_SIZE` (default 32)
+caps how many documents are kept per process; plan for a few MB per typical document, more for very
+long ones. Entries unused for `SEARCH_CACHE_IDLE_SECONDS` (default 600) are dropped. Set the size to
+0 to turn the cache off.
+
+An entry is only reused while the stored index is unchanged, so re-processing a document (in any
+process) takes effect at once. For confidential documents the decrypted index stays only in memory,
+and only a request with the same password can use it.
+
 ## Tests
 
 Most tests need a real MongoDB. Each test uses its own temporary database and drops it afterwards.

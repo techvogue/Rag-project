@@ -39,3 +39,11 @@ async def write_file(bucket: str, filename: str, data: bytes) -> None:
     """Writes the new version before removing older ones."""
     new_id = await (await _bucket(bucket)).upload_from_stream(filename, data)
     await delete_file(bucket, filename, keep_id=new_id)
+
+
+async def file_version(bucket: str, filename: str):
+    """Id of the newest version of a file, or None. Changes whenever the file is rewritten."""
+    entry = await (await get_db())[f"{bucket}.files"].find_one(
+        {"filename": filename}, {"_id": 1}, sort=[("uploadDate", -1), ("_id", -1)]
+    )
+    return entry["_id"] if entry else None

@@ -33,6 +33,11 @@ COHERE_MODEL = os.getenv("COHERE_MODEL", "command-r-plus-08-2024")
 COHERE_TOP_K = _int("COHERE_TOP_K", 5)
 COHERE_TEMPERATURE = float(os.getenv("COHERE_TEMPERATURE", "0.3"))
 
+# Built search indexes kept in memory so follow-up questions skip the rebuild.
+# Size is the number of documents per server process (0 turns the cache off).
+SEARCH_CACHE_SIZE = _int("SEARCH_CACHE_SIZE", 32)
+SEARCH_CACHE_IDLE_SECONDS = _int("SEARCH_CACHE_IDLE_SECONDS", 600)
+
 # Process uploads inside the API process. Set to false when running app.worker separately.
 RUN_WORKER = os.getenv("RUN_WORKER", "true").lower() == "true"
 
