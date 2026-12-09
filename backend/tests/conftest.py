@@ -114,8 +114,8 @@ def database(monkeypatch):
     async def no_postgres(*args):
         pass
 
-    for name in ("connect_to_postgres", "disconnect_from_postgres", "ping_postgres"):
-        monkeypatch.setattr(main_module, name, no_postgres)
+    for function in ("connect_to_postgres", "disconnect_from_postgres", "ping_postgres"):
+        monkeypatch.setattr(main_module, function, no_postgres)
     return client[name]
 
 
