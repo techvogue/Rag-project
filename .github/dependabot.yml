@@ -1,14 +1,37 @@
 version: 2
+# One combined pull request per area each week, instead of one per package.
 updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
+    groups:
+      frontend:
+        patterns: ["*"]
+    ignore:
+      # ESLint 10 breaks the current lint setup; upgrade by hand together with its plugins
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: pip
     directory: /backend
     schedule: { interval: weekly }
+    groups:
+      backend:
+        patterns: ["*"]
+
   - package-ecosystem: docker
     directory: /backend
     schedule: { interval: weekly }
+    ignore:
+      # Stay on the Python version CI tests (3.13); only take its security patches
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
