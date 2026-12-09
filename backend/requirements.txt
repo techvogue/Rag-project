@@ -1034,7 +1034,9 @@ jsonpatch==1.48 \
 jsonpointer==3.12 \
     --hash=sha256:7a3dcc11b64053eaa9c549e85e413f8d40a075215f793a331bed9182a14251ae \
     --hash=sha256:89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19
-    # via jsonpatch
+    # via
+    #   jsonpatch
+    #   langchain-core
 langchain-classic==1.1.0 \
     --hash=sha256:770902e38ffec85bf74b80616ea536265f439aed1c918e3fe2b8b4c0ca7a29aa \
     --hash=sha256:ee5b4c28b6f843bec0fde671dd1983b9b07573d88995f3415396a887ff1ec76a
@@ -1047,9 +1049,9 @@ langchain-community==0.4.2 \
     --hash=sha256:84dd8c5122532394d5b6849a5fc9995ef28e4f77227daeb09f24b3d942e9e466 \
     --hash=sha256:a99308160d53d7e9b5965ee665e5173709914338210089fd5788ad724432c21e
     # via -r requirements.in
-langchain-core==1.8.5 \
-    --hash=sha256:4eb6ee72e5ef130ab0aef0d7dc3ea0f1ab8f974339c271c4c8a8b92f148fcfac \
-    --hash=sha256:f0391367c1058ccec34dc248238415d8fccfa42db1727b937357888ff1da75cb
+langchain-core==1.9.1 \
+    --hash=sha256:7b830cf7df69d154789e3b478d1218499fe13d330962121bbe8401551ddebc77 \
+    --hash=sha256:e23990cb49cc5c0a608e635b69c9580f6a8f99dfe3d27e2722fac3e1afe65ff5
     # via
     #   -r requirements.in
     #   langchain-classic
@@ -2026,7 +2028,6 @@ typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
     --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
     # via
-    #   anyio
     #   beanie
     #   cohere
     #   fastapi
