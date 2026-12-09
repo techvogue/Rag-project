@@ -1,10 +1,11 @@
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react'
+import { createContext, Dispatch, ReactNode, SetStateAction, useContext, useEffect, useState } from 'react'
 import { api, setSessionExpiredHandler } from '../lib/api'
 
 export interface AuthUser {
   id: string
   name: string
   email: string
+  email_verified?: boolean
 }
 
 type Status = 'loading' | 'ready' | 'error'
@@ -12,7 +13,7 @@ type Status = 'loading' | 'ready' | 'error'
 interface AuthContextType {
   user: AuthUser | null
   status: Status
-  setUser: (user: AuthUser | null) => void
+  setUser: Dispatch<SetStateAction<AuthUser | null>>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)

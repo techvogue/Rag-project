@@ -3,6 +3,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { MessageSquare, Plus, Folder, User, LogOut, Menu, X, Sun, Moon, PanelLeftClose, PanelLeft } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
+import { VerifyEmailBanner } from './VerifyEmailBanner'
 
 interface Document {
   id: string
@@ -173,6 +174,7 @@ const Layout = () => {
           </div>
         )}
 
+        <VerifyEmailBanner />
         <Outlet />
       </div>
     </div>

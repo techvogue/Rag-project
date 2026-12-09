@@ -10,6 +10,10 @@ class User(Document):
     created_at: datetime
     documents : List[PydanticObjectId] = []  # List of document IDs associated with the user
     total_qna : int = 0
+    # Accounts from before email verification count as verified
+    email_verified: bool = True
+    # Raised on a password reset; sessions issued before it stop working
+    session_version: int = 0
     
     class Settings:
         name = "users"  # MongoDB collection name

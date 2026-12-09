@@ -43,6 +43,7 @@ services:
       POSTGRES_URI: postgresql://insightflow:${POSTGRES_PASSWORD:-insightflow}@postgres:5432/insightflow
       # The browser reaches the API through the frontend's nginx
       FRONTEND_URL: ${PUBLIC_URL:-http://localhost:8080}
+      APP_URL: ${PUBLIC_URL:-http://localhost:8080}
       TRUSTED_PROXY_COUNT: "1"
       COOKIE_SAMESITE: lax
     depends_on:

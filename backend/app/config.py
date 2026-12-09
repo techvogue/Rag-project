@@ -22,6 +22,16 @@ FRONTEND_ORIGINS = [
     if o.strip()
 ]
 
+# Address of the website, used in links sent by email
+APP_URL = os.getenv("APP_URL", FRONTEND_ORIGINS[0] if FRONTEND_ORIGINS else "http://localhost:5173").rstrip("/")
+
+# Email through Resend (https://resend.com). Without a key, development logs the
+# emails instead; production refuses to start.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+EMAIL_FROM = os.getenv("EMAIL_FROM", "")
+RESET_LINK_MINUTES = _int("RESET_LINK_MINUTES", 30)
+VERIFY_LINK_HOURS = _int("VERIFY_LINK_HOURS", 24)
+
 # Cookies. "lax" needs the frontend and API on the same site; see doc/deployment.md
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true" if IS_PRODUCTION else "false").lower() == "true"
 COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "lax").lower()
@@ -58,6 +68,9 @@ UPLOAD_PER_HOUR = _int("UPLOAD_PER_HOUR", 10)
 UPLOAD_PER_DAY = _int("UPLOAD_PER_DAY", 30)
 ASK_PER_MINUTE = _int("ASK_PER_MINUTE", 20)
 ASK_PER_DAY = _int("ASK_PER_DAY", 200)
+RESET_PER_EMAIL_HOUR = _int("RESET_PER_EMAIL_HOUR", 3)
+RESET_PER_IP_HOUR = _int("RESET_PER_IP_HOUR", 10)
+VERIFY_EMAILS_PER_HOUR = _int("VERIFY_EMAILS_PER_HOUR", 3)
 
 
 def validate_config() -> None:
@@ -72,5 +85,7 @@ def validate_config() -> None:
         raise RuntimeError("COOKIE_SAMESITE must be lax, strict or none.")
     if (IS_PRODUCTION or COOKIE_SAMESITE == "none") and not COOKIE_SECURE:
         raise RuntimeError("COOKIE_SECURE must be true in production and with COOKIE_SAMESITE=none.")
+    if IS_PRODUCTION and not (RESEND_API_KEY and EMAIL_FROM):
+        raise RuntimeError("RESEND_API_KEY and EMAIL_FROM are required in production (password reset emails).")
     if "*" in FRONTEND_ORIGINS:
         raise RuntimeError("FRONTEND_URL cannot be a wildcard.")

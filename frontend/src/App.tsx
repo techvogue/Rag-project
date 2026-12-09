@@ -20,6 +20,9 @@ const MyUploads = lazy(() => import('./pages/MyUploads'))
 const Chats = lazy(() => import('./pages/Chats'))
 const Logout = lazy(() => import('./pages/Logout'))
 const Privacy = lazy(() => import('./pages/Privacy'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'))
 
 function App() {
   return (
@@ -33,6 +36,9 @@ function App() {
           <Route path="/signup" element={<Signup />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/getStarted" element={<GetStarted />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
 
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>

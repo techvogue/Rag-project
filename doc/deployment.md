@@ -25,6 +25,21 @@ See `backend/.env.example`. In production set `ENVIRONMENT=production`, `FRONTEN
 `TRUSTED_PROXY_COUNT` is the number of proxies that add to `X-Forwarded-For` before the app (the Vercel
 rewrite adds to it too). Too low and visitors share one limit; too high and they can fake their address.
 
+## Email (verification and password reset)
+
+Accounts confirm their email address before they can upload, and users can reset a forgotten
+password through an emailed link. Emails are sent with [Resend](https://resend.com):
+
+1. Add and verify your domain in Resend, then create an API key.
+2. Set `RESEND_API_KEY` and `EMAIL_FROM` (for example `InsightFlow <no-reply@yourdomain.com>`) in
+   `backend/.env`. Production refuses to start without them.
+3. Links point to `APP_URL` (default: the first `FRONTEND_URL`). Set it to the public website address.
+
+Without a key, development prints each email, with its link, to the API log. Reset links work once,
+for `RESET_LINK_MINUTES` (30); confirmation links for `VERIFY_LINK_HOURS` (24). Only a hash of each
+link is stored. A reset logs the account out everywhere. Document passwords of confidential
+documents are separate and cannot be reset. Accounts created before this change count as confirmed.
+
 ## Running
 
 ### Docker Compose (one machine)

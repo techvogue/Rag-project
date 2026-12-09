@@ -11,6 +11,15 @@ async def get_current_user(request: Request) -> User:
     if not claims or await is_revoked(claims):
         raise HTTPException(status_code=401, detail="Please log in.")
     user = await get_user_by_id(claims["sub"])
-    if not user:
+    # A password reset ends every session started before it
+    if not user or claims.get("sv", 0) != user.session_version:
         raise HTTPException(status_code=401, detail="Please log in.")
+    return user
+
+
+async def get_verified_user(request: Request) -> User:
+    """For actions that cost money or could be abused, such as uploads."""
+    user = await get_current_user(request)
+    if not user.email_verified:
+        raise HTTPException(status_code=403, detail="Please verify your email address first. Check your inbox for the link.")
     return user

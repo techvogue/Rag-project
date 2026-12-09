@@ -16,6 +16,7 @@ os.environ.update({
     "TRUSTED_PROXY_COUNT": "0",
 })
 
+import re
 import uuid
 
 import pytest
@@ -28,6 +29,7 @@ import app.main as main_module
 import app.services.document_pipeline_service as pipeline
 import app.services.document_service as document_service
 import app.services.job_service as job_service
+import app.services.auth_service as auth_service
 from app.models.document_model import DocumentModel
 from app.models.qna_model import QADocument
 from app.models.user_model import User
@@ -125,14 +127,38 @@ def client(database, files, indexes):
         yield test_client
 
 
+@pytest.fixture(autouse=True)
+def mail(monkeypatch):
+    """Emails the app would send, newest last: dicts with to, subject, text and token."""
+    sent = []
+
+    async def send(to, subject, text):
+        token = re.search(r"#token=([\w-]+)", text)
+        sent.append({"to": to, "subject": subject, "text": text, "token": token and token.group(1)})
+
+    monkeypatch.setattr(auth_service, "send_email", send)
+    return sent
+
+
+def last_token(mail, email, subject_word):
+    for message in reversed(mail):
+        if message["to"] == email.lower() and subject_word in message["subject"]:
+            return message["token"]
+    raise AssertionError(f"No '{subject_word}' email to {email}")
+
+
 @pytest.fixture
-def signup(client):
-    def _signup(email):
-        """Returns a logged-in browser; each one has its own cookies."""
+def signup(client, mail):
+    def _signup(email, verify=True):
+        """Returns a logged-in browser; each one has its own cookies. Confirms the
+        email through the link in the email, unless verify=False."""
         browser = TestClient(main_module.app, headers=HEADERS)
         browser.portal = client.portal
         response = browser.post("/api/signup", json={"name": "Test", "email": email, "password": PASSWORD})
         assert response.status_code == 200, response.text
+        if verify:
+            token = last_token(mail, email, "Confirm")
+            assert browser.post("/api/verify-email", json={"token": token}).status_code == 200
         return browser
     return _signup
 

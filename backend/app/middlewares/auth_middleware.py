@@ -4,7 +4,11 @@ from starlette.responses import JSONResponse
 from app.config import FRONTEND_ORIGINS, MAX_BODY_MB
 from app.utils.session import SESSION_COOKIE, read_session
 
-PUBLIC_PATHS = {"/", "/livez", "/readyz", "/publichealth", "/api/login", "/api/signup", "/api/logout"}
+PUBLIC_PATHS = {
+    "/", "/livez", "/readyz", "/publichealth", "/api/login", "/api/signup", "/api/logout",
+    # Email links open while logged out
+    "/api/forgot-password", "/api/reset-password", "/api/verify-email",
+}
 DOCS_PATHS = {"/docs", "/openapi.json"}  # not registered in production
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 MAX_BODY_BYTES = MAX_BODY_MB * 1024 * 1024

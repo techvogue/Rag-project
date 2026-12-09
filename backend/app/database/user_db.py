@@ -37,6 +37,11 @@ async def get_user_by_id(user_id: str) -> Optional[User]:
     return _to_user(await (await get_db())["users"].find_one({"_id": object_id}))
 
 
+async def update_user(user_id, changes: dict) -> None:
+    """changes is a MongoDB update, e.g. {"$set": {...}, "$inc": {...}}."""
+    await (await get_db())["users"].update_one({"_id": ObjectId(str(user_id))}, changes)
+
+
 async def set_password_hash(user_id, hashed_password: str) -> None:
     await (await get_db())["users"].update_one(
         {"_id": ObjectId(str(user_id))}, {"$set": {"password": hashed_password}}

@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from app.schemas.upload_schema import DocumentUploadRequest, DocumentLinkUploadRequest
 from app.schemas.document_schema import DocumentResponse
 from app.handlers.upload_handler import handle_file_upload, handle_link_upload
-from app.utils.get_current_user import get_current_user
+from app.utils.get_current_user import get_verified_user
 from app.models.user_model import User
 from app.config import UPLOAD_PER_DAY, UPLOAD_PER_HOUR
 from app.utils.rate_limit import DAY, HOUR, enforce_rate_limit
@@ -25,7 +25,7 @@ async def upload_file(
     summary: Optional[str] = Form(None),
     is_confidential: str = Form(...),
     password: Optional[str] = Form(None),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_verified_user)
 ):
     """
     Upload a file (audio, video, or document).
@@ -49,7 +49,7 @@ async def upload_file(
 async def upload_file_via_link(
     request: Request,
     upload_data: DocumentLinkUploadRequest,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_verified_user)
 ):
     """
     Upload a file via link (audio, video, or document).

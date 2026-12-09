@@ -17,9 +17,9 @@ SESSION_COOKIE = f"{_PREFIX}session"
 DEVICE_COOKIE = f"{_PREFIX}device"
 
 
-def _encode(kind: str, subject: str, lifetime: timedelta) -> str:
+def _encode(kind: str, subject: str, lifetime: timedelta, **extra) -> str:
     now = datetime.now(timezone.utc)
-    claims = {"typ": kind, "sub": subject, "jti": uuid.uuid4().hex, "iat": now, "exp": now + lifetime}
+    claims = {"typ": kind, "sub": subject, "jti": uuid.uuid4().hex, "iat": now, "exp": now + lifetime, **extra}
     return jwt.encode(claims, JWT_SECRET, algorithm=ALGORITHM)
 
 
@@ -46,10 +46,11 @@ def _email_hash(email: str) -> str:
     return hashlib.sha256(email.lower().encode()).hexdigest()
 
 
-def start_session(response: Response, user_id: str, email: str) -> None:
+def start_session(response: Response, user_id: str, email: str, session_version: int = 0) -> None:
     session = timedelta(hours=SESSION_HOURS)
     device = timedelta(days=DEVICE_DAYS)
-    _set(response, SESSION_COOKIE, _encode("session", user_id, session), session)
+    # "sv" ties the session to the password: a reset raises the user's version
+    _set(response, SESSION_COOKIE, _encode("session", str(user_id), session, sv=session_version), session)
     _set(response, DEVICE_COOKIE, _encode("device", _email_hash(email), device), device)
 
 

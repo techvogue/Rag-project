@@ -10,6 +10,7 @@ const sections: [string, string[]][] = [
     'Cohere receives document text to build the search index and write summaries, and receives your questions, recent chat and matching excerpts to answer them.',
     'AssemblyAI receives the audio of audio and video uploads to transcribe it.',
     'YouTube or the linked website is contacted when you submit a link.',
+    'Resend receives your name and email address to send account emails (email confirmation and password reset). We send no marketing emails.',
     'This also applies to confidential documents.',
   ]],
   ['Confidential documents', [
