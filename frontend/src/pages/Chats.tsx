@@ -24,9 +24,15 @@ interface DocumentDetails {
   error?: string | null;
 }
 
+// A new key per document gives each document fresh state, so one document's chats
+// or unlock state never carry over to another
 const Chats: React.FC = () => {
   const { documentId } = useParams<{ documentId: string }>();
-  const [loading, setLoading] = useState(false);
+  return <DocumentChat key={documentId} documentId={documentId} />;
+};
+
+const DocumentChat: React.FC<{ documentId?: string }> = ({ documentId }) => {
+  const [loading, setLoading] = useState(Boolean(documentId));
   const [documentDetails, setDocumentDetails] = useState<DocumentDetails | null>(null);
   const [qas, setQas] = useState<QAItem[]>([]);
   const [question, setQuestion] = useState("");
@@ -72,16 +78,7 @@ const Chats: React.FC = () => {
       }
     };
 
-    if (documentId) {
-      // Never carry one document's chats or unlock state over to another
-      setDocumentDetails(null);
-      setQas([]);
-      setUnlock(false);
-      setUnlockToken(null);
-      setUnlockPassword("");
-      setLoading(true);
-      load(true);
-    }
+    if (documentId) load(true);
     return () => {
       cancelled = true;
       clearTimeout(timer);

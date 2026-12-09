@@ -20,22 +20,23 @@ const MyUploads = () => {
   const limit = 5
 
 
-  const fetchDocuments = async (currentPage: number) => {
-    setLoading(true)
-    try {
-      const skip = (currentPage - 1) * limit
-      const response = await api.get(`/documents?skip=${skip}&limit=${limit}`)
-      setDocuments(response.data)
-    } catch (error) {
-      console.error('Failed to fetch documents:', error)
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Bumped after a delete to load the page again
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
-    fetchDocuments(page)
-  }, [page])
+    let cancelled = false  // ignore a slow response for a page that is no longer shown
+    const skip = (page - 1) * limit
+    api.get(`/documents?skip=${skip}&limit=${limit}`)
+      .then((response) => { if (!cancelled) setDocuments(response.data) })
+      .catch((error) => console.error('Failed to fetch documents:', error))
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [page, reload])
+
+  const goToPage = (next: number) => {
+    setLoading(true)
+    setPage(next)
+  }
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
@@ -43,7 +44,7 @@ const MyUploads = () => {
     try {
       const response = await api.delete(`/documents/${id}`)
       toast.success(response.data.message || 'Document deleted successfully.')
-      fetchDocuments(page)
+      setReload((n) => n + 1)
     } catch (error) {
       toast.error("Failed to delete document.")
       console.error("Failed to delete document:", error)
@@ -105,14 +106,14 @@ const MyUploads = () => {
               <span className="text-[14px] font-medium text-gray-500 dark:text-zinc-400">Page {page}</span>
               <div className="flex space-x-3">
                 <button
-                  onClick={() => setPage(page - 1)}
+                  onClick={() => goToPage(page - 1)}
                   disabled={page === 1}
                   className="px-4 py-2 rounded-lg border border-gray-200 dark:border-zinc-800 text-gray-700 dark:text-zinc-300 text-[14px] font-medium hover:bg-gray-50 dark:hover:bg-zinc-900 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
                 >
                   Previous
                 </button>
                 <button
-                  onClick={() => setPage(page + 1)}
+                  onClick={() => goToPage(page + 1)}
                   disabled={documents.length < limit}
                   className="px-4 py-2 rounded-lg border border-gray-200 dark:border-zinc-800 text-gray-700 dark:text-zinc-300 text-[14px] font-medium hover:bg-gray-50 dark:hover:bg-zinc-900 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
                 >

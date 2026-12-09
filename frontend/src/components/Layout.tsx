@@ -37,7 +37,8 @@ const Layout = () => {
     setTheme(theme === 'light' ? 'dark' : 'light')
   }
 
-  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => (
+  // A plain function, not a component: a component defined in here would remount on every render
+  const renderSidebar = (isMobile = false) => (
     <div className="flex flex-col h-full w-[280px] md:w-[260px] shrink-0 text-[15px]">
       
       {/* HEADER LOGO & CLOSE */}
@@ -131,7 +132,7 @@ const Layout = () => {
       
       {/* DESKTOP SIDEBAR */}
       <div className={`hidden md:flex flex-col h-full bg-[#F9F9F9] dark:bg-[#0a0a0a] border-r border-gray-200 dark:border-zinc-800 transition-all duration-300 ease-in-out ${isDesktopSidebarOpen ? 'w-[260px]' : 'w-0 border-r-0 opacity-0 overflow-hidden'}`}>
-        <SidebarContent />
+        {renderSidebar()}
       </div>
 
       {/* MOBILE HEADER */}
@@ -151,7 +152,7 @@ const Layout = () => {
         <div className="md:hidden fixed inset-0 z-30 flex">
           <div className="absolute inset-0 bg-black/40 dark:bg-black/60 transition-opacity" onClick={() => setIsMobileMenuOpen(false)} />
           <div className="relative h-full flex flex-col shadow-2xl bg-[#F9F9F9] dark:bg-[#0a0a0a]">
-             <SidebarContent isMobile={true} />
+             {renderSidebar(true)}
           </div>
         </div>
       )}
