@@ -35,10 +35,15 @@ def pg(monkeypatch):
     async def delete(bucket, name, keep_id=None):
         files.pop(name, None)
 
+    async def version(bucket, name):
+        return hash(files[name]) if name in files else None
+
     monkeypatch.setattr(search_index, "write_file", write)
     monkeypatch.setattr(search_index, "read_file", read)
     monkeypatch.setattr(search_index, "file_exists", exists)
     monkeypatch.setattr(search_index, "delete_file", delete)
+    monkeypatch.setattr(search_index, "file_version", version)
+    monkeypatch.setattr(search_index, "_cache", type(search_index._cache)())
 
     def run(test):
         async def main():
