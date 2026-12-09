@@ -11,9 +11,9 @@
 3. **Security (Optional):** If a user flags a document as confidential, the extracted transcription is encrypted using a user-provided password before being saved to the database.
 4. **Chunking:** The large transcribed text is split into smaller, manageable chunks using a **Semantic Chunking Strategy** (RecursiveCharacterTextSplitter).
 5. **Embedding:** Each chunk is converted into a dense vector representation using the **Cohere** embedding model.
-6. **Vector Storage:** The embeddings are saved in a **FAISS** vector index to enable extremely fast similarity searches later.
+6. **Vector Storage:** The embeddings are saved in **PostgreSQL with pgvector**. For confidential documents they are saved encrypted instead.
 7. **Summarization & Notification:** The document is automatically summarized, and the user is sent an email notification confirming the upload and processing.
-8. **Querying (RAG):** When a user asks a question about their document, the question is embedded, compared against the FAISS index to retrieve the most relevant chunks, and sent to an LLM to generate an accurate, grounded answer.
+8. **Querying (RAG):** When a user asks a question about their document, the question is embedded, compared against the stored vectors (and matched by keywords) to retrieve the most relevant chunks, and sent to an LLM to generate an accurate, grounded answer.
 
 ---
 
@@ -47,9 +47,10 @@
 * **What it is:** The model used to convert text chunks into high-dimensional mathematical vectors.
 * **Why:** Cohere's v3 models are state-of-the-art for semantic search. They specifically differentiate between `search_document` (for the chunks) and `search_query` (for the user's question), optimizing the vector space for retrieval tasks better than older symmetric models.
 
-### C. FAISS Vector Store (`IndexFlatL2`)
-* **What it is:** Facebook AI Similarity Search (FAISS) is used to store the Cohere embeddings.
-* **Why:** 
-  1. **Speed:** FAISS is a highly optimized C++ library that performs blazing-fast nearest-neighbor searches.
-  2. **L2 Distance:** `IndexFlatL2` uses Euclidean distance to accurately find the closest matching vectors to a user query.
-  3. **Simplicity:** It provides a lightweight, in-memory vector index without the overhead of spinning up a separate, heavy database service like Pinecone or Qdrant for this specific use case.
+### C. PostgreSQL + pgvector
+* **What it is:** Postgres with the pgvector extension stores each chunk and its Cohere embedding.
+* **Why:**
+  1. **No rebuilds:** vectors are searched where they are stored, instead of rebuilding an index for every question.
+  2. **Hybrid search in one place:** pgvector's cosine distance finds chunks by meaning and Postgres full-text search finds them by keywords.
+  3. **Simplicity:** an ordinary database that is easy to host and back up, without a separate vector service.
+* **Confidential documents** are the exception: their index is stored encrypted and searched in memory with FAISS and BM25 after decryption, so no searchable copy exists in Postgres.

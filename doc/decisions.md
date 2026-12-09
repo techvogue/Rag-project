@@ -26,13 +26,14 @@ InsightFlow deals with unstructured and highly variable data (transcripts, dynam
 ---
 
 ## 3. Vector Store Database
-**Decision**: **FAISS** (Facebook AI Similarity Search) - `IndexFlatL2`
+**Decision**: **PostgreSQL with pgvector** for normal documents; an encrypted index searched in memory (FAISS) for confidential documents.
 **Options Evaluated**:
 - *Pinecone / Milvus / Qdrant*: Dedicated, distributed cloud vector databases.
-- *FAISS*: A local, in-memory C++ library for vector similarity search.
+- *FAISS only*: A local, in-memory library. Earlier versions rebuilt an index from a stored file on every question.
+- *pgvector*: A Postgres extension for vector search.
 **Reasoning**:
-For the initial phases of the project, a heavy distributed cloud vector database introduces unnecessary network latency, cost, and DevOps complexity. FAISS runs directly in the backend's memory, offering blazing-fast retrieval speeds at zero infrastructure cost. 
-*Note on Future Scaling*: As the application scales to handle massive amounts of documents, FAISS's memory constraints will become a bottleneck. We have structured the code using LangChain to allow a 1-line swap to Pinecone or Qdrant when this time comes.
+Rebuilding FAISS and BM25 on every question cost seconds and CPU on large documents. pgvector searches stored vectors directly, Postgres full-text search replaces BM25 for keywords, and both run in one ordinary database that is easy to host and back up, without a separate vector service. Every search is within one document, so it is an exact scan of that document's chunks via the primary key; an approximate (HNSW) index is not needed.
+Confidential documents stay out of Postgres: searchable vectors cannot be encrypted, and vectors reveal some meaning of the text. Their index stays encrypted in MongoDB, is decrypted with the document password, and is kept in memory for a short time (`SEARCH_CACHE_SIZE`). Users, documents and chat history stay in MongoDB.
 
 ---
 
@@ -79,10 +80,10 @@ Modern users expect AI chatbots to type out responses token-by-token (like ChatG
 ---
 
 ## 8. Retrieval Engine
-**Decision**: **Hybrid Search (FAISS + BM25 via LangChain EnsembleRetriever)**
+**Decision**: **Hybrid Search (vector search + keyword search, merged with Reciprocal Rank Fusion)**
 **Options Evaluated**:
 - *Semantic Vector Search only (FAISS)*: Matches concepts and synonyms. Excellent for "what is the general idea of X?" but notoriously misses exact part numbers, specific names, or rare acronyms.
 - *Keyword Search only (BM25)*: Matches exact words. Excellent for exact phrase lookup but fails if the user uses a synonym.
 - *Hybrid Search*: Combines both strategies and mathematically ranks the results using Reciprocal Rank Fusion (RRF).
 **Reasoning**:
-To provide a bulletproof RAG system, the AI must not miss highly specific details (like an invoice number) while still understanding broad conceptual questions. By extracting the raw text chunks from the FAISS docstore and feeding them into an in-memory `BM25Retriever`, we achieved full Hybrid Search without needing a heavy Elasticsearch or Pinecone setup. The LangChain `EnsembleRetriever` handles the merging and weighting (50/50) of both engines effortlessly.
+To provide a bulletproof RAG system, the AI must not miss highly specific details (like an invoice number) while still understanding broad conceptual questions. For normal documents pgvector finds chunks by meaning and Postgres full-text search finds them by keywords; for confidential documents FAISS and BM25 do the same in memory. Both rankings are merged with equal weight using Reciprocal Rank Fusion, without a separate Elasticsearch or Pinecone setup.

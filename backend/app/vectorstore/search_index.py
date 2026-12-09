@@ -1,3 +1,10 @@
+"""Search indexes for documents.
+
+Normal documents: chunks and vectors in Postgres with pgvector (see pg_store).
+Confidential documents: one encrypted JSON file per document in MongoDB GridFS,
+decrypted with the document password and searched in memory with FAISS + BM25.
+Both paths combine search by meaning and by keywords with Reciprocal Rank Fusion.
+"""
 import base64
 import hashlib
 import hmac
@@ -18,6 +25,7 @@ from langchain_community.vectorstores import FAISS
 
 from app.config import SEARCH_CACHE_IDLE_SECONDS, SEARCH_CACHE_SIZE
 from app.database.storage import delete_file, file_exists, file_version, read_file, write_file
+from app.vectorstore import pg_store
 from app.utils.decrypt_content import decrypt_content
 from app.utils.encrypt_content import encrypt_content
 
@@ -34,8 +42,9 @@ embeddings = CohereEmbeddings(
     cohere_api_key=COHERE_API_KEY,
 )
 
-# Indexes are stored in MongoDB as JSON (never pickle, which can execute code when
-# loaded). With a password, the whole index is encrypted.
+# Confidential indexes are stored as JSON (never pickle, which can execute code when
+# loaded), encrypted as a whole. Older versions also stored normal documents this way
+# ("<id>.json"); those move to Postgres the first time they are needed.
 
 
 def _name(doc_id: str, encrypted: bool) -> str:
@@ -43,21 +52,50 @@ def _name(doc_id: str, encrypted: bool) -> str:
 
 
 async def index_exists(doc_id: str, encrypted: bool) -> bool:
-    return await file_exists(BUCKET, _name(doc_id, encrypted))
+    if encrypted:
+        return await file_exists(BUCKET, _name(doc_id, True))
+    return await pg_store.has_chunks(doc_id) or await _move_legacy_index(doc_id)
 
 
 async def delete_index(doc_id: str) -> None:
     forget_index(doc_id)
+    await pg_store.delete_chunks(doc_id)
     for encrypted in (True, False):
         await delete_file(BUCKET, _name(doc_id, encrypted))
 
 
-# 🔹 In-memory cache of built search indexes
-# Building FAISS + BM25 (and decrypting a confidential index) on every question is
-# slow, so recently used indexes stay in memory, per server process. An entry is
+def _encode(chunks: List[str], vectors: np.ndarray) -> str:
+    return json.dumps({
+        "chunks": chunks,
+        "shape": list(vectors.shape),
+        "vectors": base64.b64encode(vectors.tobytes()).decode("ascii"),
+    })
+
+
+def _decode(content: str):
+    data = json.loads(content)
+    vectors = np.frombuffer(base64.b64decode(data["vectors"]), dtype=np.float32).reshape(data["shape"])
+    return data["chunks"], vectors
+
+
+async def _move_legacy_index(doc_id: str) -> bool:
+    """Copies an old unencrypted GridFS index into Postgres, without calling Cohere again."""
+    raw = await read_file(BUCKET, _name(doc_id, False))
+    if raw is None:
+        return False
+    chunks, vectors = _decode(raw.decode())
+    if chunks:
+        await pg_store.replace_chunks(doc_id, chunks, vectors)
+    await delete_file(BUCKET, _name(doc_id, False))
+    return bool(chunks)
+
+
+# 🔹 In-memory cache of built confidential indexes
+# Downloading, decrypting and rebuilding FAISS + BM25 on every question is slow, so
+# recently used confidential indexes stay in memory, per server process. An entry is
 # reused only if the stored index file is unchanged (one tiny query checks this, so
-# re-processing in another process is seen at once) and, for confidential documents,
-# only with the same password that decrypted it. Decrypted data is never written to disk.
+# re-processing in another process is seen at once) and only with the same password
+# that decrypted it. Decrypted data is never written to disk.
 
 _PROCESS_SECRET = secrets.token_bytes(32)
 
@@ -121,23 +159,39 @@ async def add_document_embeddings(doc_id: str, chunks: List[str], password: Opti
     vectors = []
     for i in range(0, len(chunks), EMBED_BATCH):
         vectors += await run_in_threadpool(embeddings.embed_documents, chunks[i:i + EMBED_BATCH])
-    array = np.asarray(vectors, dtype=np.float32)
-    content = json.dumps({
-        "chunks": chunks,
-        "shape": list(array.shape),
-        "vectors": base64.b64encode(array.tobytes()).decode("ascii"),
-    })
+    array = np.asarray(vectors, dtype=np.float32).reshape(len(vectors), -1) if vectors else np.zeros((0, 0), np.float32)
     if password:
-        content = await encrypt_content(content, password)
-    await write_file(BUCKET, _name(doc_id, bool(password)), content.encode())
-    forget_index(doc_id)
+        content = await encrypt_content(_encode(chunks, array), password)
+        await write_file(BUCKET, _name(doc_id, True), content.encode())
+        forget_index(doc_id)
+    else:
+        await pg_store.replace_chunks(doc_id, chunks, array)
+        await delete_file(BUCKET, _name(doc_id, False))  # an old-format copy, if any
 
 
 # 🔹 Search by question using Hybrid Search (Manual RRF)
-async def search_faiss_by_document(
+async def search_document(
     document_id: str, query: str, top_k: int = 5, password: Optional[str] = None
 ) -> List[dict]:
-    name = _name(document_id, bool(password))
+    if password:
+        return await _search_confidential(document_id, query, top_k, password)
+    query_vector = np.asarray(await run_in_threadpool(embeddings.embed_query, query), dtype=np.float32)
+    by_vector, by_keyword = await pg_store.search_chunks(document_id, query_vector, query, top_k)
+    return _fuse([by_vector, by_keyword], top_k)
+
+
+def _fuse(rankings: List[List[str]], top_k: int) -> List[dict]:
+    """Reciprocal Rank Fusion: chunks ranked high by either search come first."""
+    scores = {}
+    for ranking in rankings:
+        for rank, text in enumerate(ranking):
+            scores[text] = scores.get(text, 0.0) + 1.0 / (rank + 60)
+    best = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    return [{"text": text, "distance": score} for text, score in best[:top_k]]
+
+
+async def _search_confidential(document_id: str, query: str, top_k: int, password: str) -> List[dict]:
+    name = _name(document_id, True)
     version = await file_version(BUCKET, name)
     if version is None:
         forget_index(document_id)
@@ -149,10 +203,8 @@ async def search_faiss_by_document(
         raw = await read_file(BUCKET, name)
         if raw is None:
             return []
-        content = raw.decode()
-        if password:
-            # Raises on a wrong password, so nothing is cached for it
-            content = await decrypt_content(content, password)
+        # Raises on a wrong password, so nothing is cached for it
+        content = await decrypt_content(raw.decode(), password)
         vectorstore, bm25 = await run_in_threadpool(_build, content)
         entry = _Entry(version, tag, vectorstore, bm25, time.monotonic())
         _remember(document_id, entry)
@@ -162,11 +214,9 @@ async def search_faiss_by_document(
 
 
 def _build(content: str):
-    data = json.loads(content)
-    chunks = data["chunks"]
+    chunks, vectors = _decode(content)
     if not chunks:
         return None, None
-    vectors = np.frombuffer(base64.b64decode(data["vectors"]), dtype=np.float32).reshape(data["shape"])
     vectorstore = FAISS.from_embeddings(list(zip(chunks, vectors.tolist())), embeddings)
     bm25 = BM25Retriever.from_texts(chunks)
     return vectorstore, bm25
@@ -176,13 +226,4 @@ def _hybrid_search(vectorstore, bm25, query: str, top_k: int) -> List[dict]:
     faiss_results = vectorstore.similarity_search(query, k=top_k)
     # A copy, so concurrent searches never change the shared retriever
     bm25_results = bm25.model_copy(update={"k": top_k}).invoke(query)
-
-    # Reciprocal Rank Fusion (RRF)
-    doc_scores = {}
-    for results in (faiss_results, bm25_results):
-        for rank, doc in enumerate(results):
-            doc_scores[doc.page_content] = doc_scores.get(doc.page_content, 0.0) + (1.0 / (rank + 60))
-
-    # Sort by RRF score descending
-    sorted_docs = sorted(doc_scores.items(), key=lambda x: x[1], reverse=True)
-    return [{"text": text, "distance": score} for text, score in sorted_docs[:top_k]]
+    return _fuse([[d.page_content for d in faiss_results], [d.page_content for d in bm25_results]], top_k)

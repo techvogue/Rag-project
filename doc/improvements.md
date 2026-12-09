@@ -35,8 +35,8 @@ This document outlines ways to improve the project, enhance its performance, mod
 ## 🚀 Future Scope & Recommendations (Phase 4+)
 
 ### 1. Vector Database Strategy (Scaling)
-- **Current**: In-memory FAISS.
-- **Recommendation**: FAISS is perfect for small-scale apps and MVPs. However, as user uploads scale, memory will become a bottleneck. Plan a future migration to a managed, distributed vector database like **Pinecone, Qdrant, or Milvus**. LangChain makes swapping vector databases a 1-line code change.
+- **Current**: PostgreSQL with pgvector (normal documents); encrypted in-memory FAISS for confidential documents.
+- **Recommendation**: Searches are per document, so exact search scales with the number of documents. Add an HNSW index only if cross-document search is ever needed.
 
 ### 2. Microservices & Background Task Queues
 - **Current**: Video parsing and transcription happen synchronously or block resources.

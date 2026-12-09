@@ -13,7 +13,7 @@ from app.services.qna_history_service import delete_history, migrate_legacy_hist
 from app.utils.decrypt_content import decrypt_content
 from app.utils.encrypt_content import encrypt_content, is_current_format
 from app.utils.verify_password import verify_password
-from app.vectorstore.faiss_index import delete_index
+from app.vectorstore.search_index import delete_index
 
 logger = logging.getLogger(__name__)
 

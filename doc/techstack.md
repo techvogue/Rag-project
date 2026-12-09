@@ -21,7 +21,8 @@ InsightFlow leverages a modern, robust, and scalable technology stack to ensure 
 ## Database & Storage
 - **Primary Database**: MongoDB
 - **ODM**: Beanie (Object-Document Mapper on PyMongo's async client)
-- **Vector Search Database**: FAISS (Facebook AI Similarity Search) - `IndexFlatL2`
+- **Search Index**: PostgreSQL with pgvector (vectors, cosine distance) and Postgres full-text search (keywords)
+- **Confidential documents**: encrypted index in MongoDB GridFS, searched in memory with FAISS and rank_bm25
 
 ## AI & Machine Learning
 - **Transcription**: AssemblyAI (for highly accurate, asynchronous audio transcription)

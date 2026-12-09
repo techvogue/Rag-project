@@ -9,7 +9,7 @@ from app.utils.chunk_utils import split_text_into_chunks
 from app.utils.decrypt_content import decrypt_content
 from app.utils.encrypt_content import encrypt_content
 from app.utils.errors import ProcessingError
-from app.vectorstore.faiss_index import add_document_embeddings, delete_index, index_exists
+from app.vectorstore.search_index import add_document_embeddings, delete_index, index_exists
 
 
 async def set_document_fields(document_id: str, fields: dict) -> bool:
