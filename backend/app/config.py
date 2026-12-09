@@ -33,7 +33,10 @@ COHERE_MODEL = os.getenv("COHERE_MODEL", "command-r-plus-08-2024")
 COHERE_TOP_K = _int("COHERE_TOP_K", 5)
 COHERE_TEMPERATURE = float(os.getenv("COHERE_TEMPERATURE", "0.3"))
 
-# Built search indexes kept in memory so follow-up questions skip the rebuild.
+# Postgres with pgvector holds the search index of normal documents
+POSTGRES_POOL_SIZE = _int("POSTGRES_POOL_SIZE", 10)
+
+# Built confidential search indexes kept in memory so follow-up questions skip the rebuild.
 # Size is the number of documents per server process (0 turns the cache off).
 SEARCH_CACHE_SIZE = _int("SEARCH_CACHE_SIZE", 32)
 SEARCH_CACHE_IDLE_SECONDS = _int("SEARCH_CACHE_IDLE_SECONDS", 600)
@@ -59,7 +62,7 @@ ASK_PER_DAY = _int("ASK_PER_DAY", 200)
 
 def validate_config() -> None:
     """Fail at startup rather than on a user's first request."""
-    names = ("MONGO_URI", "MONGO_DB", "JWT_SECRET", "COHERE_API_KEY", "ASSEMBLYAI_API_KEY")
+    names = ("MONGO_URI", "MONGO_DB", "POSTGRES_URI", "JWT_SECRET", "COHERE_API_KEY", "ASSEMBLYAI_API_KEY")
     missing = [name for name in names if not os.getenv(name)]
     if missing:
         raise RuntimeError(f"Missing environment variables: {', '.join(missing)}")

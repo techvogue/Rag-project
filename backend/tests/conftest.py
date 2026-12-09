@@ -5,6 +5,7 @@ os.environ.update({
     "JWT_SECRET": "test-secret-test-secret-test-secret-1234",
     "MONGO_URI": "mongodb://unused",
     "MONGO_DB": "test",
+    "POSTGRES_URI": "postgresql://unused",
     "COHERE_API_KEY": "test",
     "ASSEMBLYAI_API_KEY": "test",
     "FRONTEND_URL": "http://localhost:5173",
@@ -108,6 +109,13 @@ def database(monkeypatch):
 
     monkeypatch.setattr(main_module, "connect_to_mongo", connect)
     monkeypatch.setattr(main_module, "disconnect_from_mongo", disconnect)
+    # API tests replace the search index (see `indexes`); test_pg_store.py uses a real Postgres
+
+    async def no_postgres(*args):
+        pass
+
+    for name in ("connect_to_postgres", "disconnect_from_postgres", "ping_postgres"):
+        monkeypatch.setattr(main_module, name, no_postgres)
     return client[name]
 
 

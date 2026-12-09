@@ -8,7 +8,8 @@ InsightFlow follows a modern decoupled architecture:
 3. **Data Processing Layer**: Responsible for extracting text, fetching videos, and interacting with third-party APIs (AssemblyAI, Cohere).
 4. **Data Persistence Layer**: 
     - **MongoDB**: Stores user information, document metadata, chat histories, and encrypted transcripts.
-    - **FAISS**: Stores mathematical vector embeddings for fast semantic similarity search.
+    - **PostgreSQL + pgvector**: Stores the chunks and vector embeddings of normal documents for semantic and keyword search.
+    - **GridFS (MongoDB)**: Stores the encrypted search index of confidential documents.
 
 ## Detailed Data Flow
 
@@ -30,7 +31,8 @@ InsightFlow follows a modern decoupled architecture:
    - Chunks are sent to **Cohere** (`embed-english-v3.0`) to generate vector representations.
 
 6. **Vector Storage**
-   - Embeddings are indexed in **FAISS** for fast similarity-based retrieval.
+   - Normal documents: chunks and embeddings are stored in **PostgreSQL with pgvector**.
+   - Confidential documents: the index is encrypted and stored in MongoDB GridFS.
 
 7. **Summarization & Notification**
    - An LLM generates a summary.
@@ -39,5 +41,5 @@ InsightFlow follows a modern decoupled architecture:
 8. **Querying (RAG)**
    - User submits a question.
    - Question is embedded using Cohere.
-   - FAISS retrieves the most relevant chunks.
+   - pgvector (by meaning) and Postgres full-text search (by keywords) retrieve the most relevant chunks, merged with Reciprocal Rank Fusion. Confidential documents are searched in memory with FAISS and BM25 after decryption.
    - Relevant chunks are passed to the LLM to generate a grounded, context-aware answer.

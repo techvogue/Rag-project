@@ -5,7 +5,7 @@ InsightFlow is an intelligent web application that transcribes, summarizes, and 
 ## 🚀 Key Features
 - **Conversational Memory**: The AI remembers previous context within a session, making follow-up questions feel natural.
 - **Real-Time Streaming UX**: Answers are streamed token-by-token as they are generated.
-- **Hybrid Search (FAISS + BM25)**: Combines semantic vector search with keyword search using a custom Reciprocal Rank Fusion (RRF) algorithm for bulletproof accuracy.
+- **Hybrid Search (pgvector + full-text search)**: Combines semantic vector search with keyword search using a custom Reciprocal Rank Fusion (RRF) algorithm for bulletproof accuracy.
 - **Inline Source Citations**: The AI explicitly cites its sources in its answers and provides a formatted list of document snippets it used.
 - **Modern Chat Interface**: A beautiful, responsive frontend with markdown support and message bubbles.
 - **Semantic Chunking**: Intelligently splits documents using LangChain's `RecursiveCharacterTextSplitter` (size 500, overlap 50) to preserve contextual meaning.
@@ -16,17 +16,26 @@ InsightFlow is an intelligent web application that transcribes, summarizes, and 
 - **Frontend**: React 19, Vite, TypeScript, Tailwind CSS v4, React-Markdown
 - **Backend**: FastAPI (Python), LangChain
 - **Database**: MongoDB (PyMongo Async & Beanie ODM)
-- **Vector Search**: FAISS & rank_bm25 (Hybrid Ensemble Retrieval)
+- **Search index**: PostgreSQL with pgvector and full-text search; confidential documents keep an encrypted index searched in memory (FAISS & rank_bm25)
 - **AI/LLM APIs**: AssemblyAI, Cohere (`embed-english-v3.0`)
-- **Deployment**: Render (backend), Vercel (frontend)
+- **Deployment**: Docker Compose, or Render (backend) and Vercel (frontend)
 
 ## ⚙️ Setup Instructions
+
+### With Docker (everything at once)
+1. Copy `backend/.env.example` to `backend/.env` and fill in `JWT_SECRET`, `COHERE_API_KEY` and `ASSEMBLYAI_API_KEY`.
+2. Run `docker compose up --build` and open http://localhost:8080.
+
+This starts MongoDB, PostgreSQL with pgvector, the API and the frontend. See `doc/deployment.md`.
+
+### Without Docker
 
 ### Prerequisites
 - Python 3.11+
 - ffmpeg and libmagic
 - Node.js 16+
 - MongoDB instance
+- PostgreSQL with the pgvector extension
 - AssemblyAI and Cohere API keys
 
 ### Backend (FastAPI)

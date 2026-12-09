@@ -3,6 +3,8 @@
 fastapi
 uvicorn
 pymongo>=4.13
+asyncpg
+pgvector
 beanie==2.0.0
 pydantic
 email-validator

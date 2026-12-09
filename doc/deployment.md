@@ -27,10 +27,36 @@ rewrite adds to it too). Too low and visitors share one limit; too high and they
 
 ## Running
 
+### Docker Compose (one machine)
+
+```bash
+cp backend/.env.example backend/.env   # fill in JWT_SECRET, COHERE_API_KEY, ASSEMBLYAI_API_KEY
+docker compose up --build -d
+```
+
+Open http://localhost:8080. Compose starts MongoDB, PostgreSQL with pgvector, the API and the
+frontend. The frontend's nginx serves the site and forwards `/api` to the API, so the browser sees one
+site and the login cookie works. Only port 8080 is published; the databases are reachable only inside
+Compose, and their data is kept in the `mongo-data` and `postgres-data` volumes.
+
+- Set `POSTGRES_PASSWORD` (and `PORT` to change 8080) in a `.env` file next to `docker-compose.yml`.
+- For a public server, put HTTPS in front of port 8080, set `PUBLIC_URL=https://your.domain`, and
+  `ENVIRONMENT=production` in `backend/.env`.
+- Back up both volumes; see the backup tools of MongoDB (`mongodump`) and Postgres (`pg_dump`).
+
+### Separate hosts
+
 ```bash
 docker build -t insightflow-api backend
 docker run --env-file backend/.env -p 8000:8000 insightflow-api
 ```
+
+The API needs `MONGO_URI` and `POSTGRES_URI`. Any Postgres 13+ with the `vector` extension available
+works (for example Neon, Supabase or a managed Postgres that offers pgvector); the API creates the
+extension and its table on startup, so its user needs permission to do that once.
+
+Existing normal documents keep working: their old search index (in MongoDB GridFS) is copied into
+Postgres the first time someone asks a question about them, without calling Cohere again.
 
 For a separate worker, set `RUN_WORKER=false` on the API and run `python -m app.worker` from the same image.
 
@@ -48,20 +74,23 @@ and only a request with the same password can use it.
 
 ## Tests
 
-Most tests need a real MongoDB. Each test uses its own temporary database and drops it afterwards.
+Most tests need a real MongoDB, and the search index tests a real Postgres with pgvector. Each MongoDB
+test uses its own temporary database and drops it afterwards.
 
 ```bash
 docker run -d --name insightflow-test-mongo -p 27017:27017 mongo:8
+docker run -d --name insightflow-test-pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
 cd backend
 pip install --require-hashes -r requirements.txt -r requirements-dev.txt
-MONGO_TEST_URI=mongodb://localhost:27017 python -m pytest -q
+MONGO_TEST_URI=mongodb://localhost:27017 \
+POSTGRES_TEST_URI=postgresql://postgres:postgres@localhost:5432/postgres python -m pytest -q
 ```
 
-Without `MONGO_TEST_URI`, the database tests are skipped. In CI (`CI=true`) they fail instead, so they can't be skipped unnoticed.
+Without `MONGO_TEST_URI` / `POSTGRES_TEST_URI`, those tests are skipped. In CI (`CI=true`) they fail instead, so they can't be skipped unnoticed.
 
 ## Monitoring
 
-- `/livez`: the process is up. `/readyz`: MongoDB is reachable.
+- `/livez`: the process is up. `/readyz`: MongoDB and Postgres are reachable.
 - Logs are JSON, with a request ID that is also returned as `X-Request-ID`.
 - Set `SENTRY_DSN` for error reports (no request bodies or local variables are sent).
 - Set up alerts for `/readyz`, 5xx rate, failed jobs, and spending limits at Cohere and AssemblyAI.
@@ -69,7 +98,9 @@ Without `MONGO_TEST_URI`, the database tests are skipped. In CI (`CI=true`) they
 ## Backups
 
 Use MongoDB Atlas continuous backup, limit access with Atlas IP rules, and test a restore every quarter.
-Everything, including search indexes and waiting uploads, is in MongoDB.
+MongoDB holds users, documents, chat history, uploads and the encrypted indexes of confidential documents.
+Postgres holds the search index of normal documents; back it up too (managed backups or `pg_dump`).
+If it is lost, those documents need to be processed again to become searchable.
 
 ## RAG evaluation
 

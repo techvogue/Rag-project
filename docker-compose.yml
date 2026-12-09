@@ -1,0 +1,64 @@
+# The whole app on one machine: docker compose up --build, then open http://localhost:8080
+# Secrets (JWT_SECRET, COHERE_API_KEY, ASSEMBLYAI_API_KEY, ...) come from backend/.env.
+# See doc/deployment.md.
+name: insightflow
+
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping: 1})"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: insightflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-insightflow}
+      POSTGRES_DB: insightflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "insightflow", "-d", "insightflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      # The databases above; these override backend/.env
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB: insightflow
+      POSTGRES_URI: postgresql://insightflow:${POSTGRES_PASSWORD:-insightflow}@postgres:5432/insightflow
+      # The browser reaches the API through the frontend's nginx
+      FRONTEND_URL: ${PUBLIC_URL:-http://localhost:8080}
+      TRUSTED_PROXY_COUNT: "1"
+      COOKIE_SAMESITE: lax
+    depends_on:
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    depends_on:
+      - api
+
+volumes:
+  mongo-data:
+  postgres-data:

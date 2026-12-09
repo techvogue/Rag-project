@@ -7,7 +7,7 @@ from langchain_cohere import ChatCohere
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.config import COHERE_MODEL, COHERE_TEMPERATURE, COHERE_TOP_K
-from app.vectorstore.faiss_index import search_faiss_by_document
+from app.vectorstore.search_index import search_document
 
 load_dotenv()
 
@@ -63,7 +63,7 @@ async def generate_answer(
 
 async def stream_answer(query: str, document_id: str, chat_history: List[Any] = None, password: str = None):
     """Searches the document, then streams the answer and the sources it cited."""
-    results = await search_faiss_by_document(document_id, query, COHERE_TOP_K, password)
+    results = await search_document(document_id, query, COHERE_TOP_K, password)
     if not results:
         yield "Sorry, I couldn't find relevant information in the document."
         return

@@ -9,6 +9,7 @@ from starlette.middleware import Middleware
 
 from app.config import FRONTEND_ORIGINS, IS_PRODUCTION, RUN_WORKER, validate_config
 from app.database.db import connect_to_mongo, disconnect_from_mongo, get_db
+from app.vectorstore.pg_store import connect_to_postgres, disconnect_from_postgres, ping as ping_postgres
 from app.middlewares.auth_middleware import AuthMiddleware
 from app.middlewares.request_middleware import RequestMiddleware
 from app.routes.include_routers import include_routers
@@ -37,11 +38,13 @@ middleware = [
 async def lifespan(app: FastAPI):
     validate_config()
     await connect_to_mongo()
+    await connect_to_postgres()
     worker = asyncio.create_task(run_worker()) if RUN_WORKER else None
     yield
     if worker:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+    await disconnect_from_postgres()
     await disconnect_from_mongo()
 
 
@@ -71,6 +74,7 @@ async def live():
 async def ready():
     try:
         await asyncio.wait_for((await get_db()).command("ping"), 3)
+        await asyncio.wait_for(ping_postgres(), 3)
     except Exception:
         logger.exception("Readiness check failed")
         return JSONResponse({"status": "unavailable"}, status_code=503)

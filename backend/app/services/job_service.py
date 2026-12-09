@@ -22,7 +22,7 @@ from app.utils.errors import ProcessingError
 from app.utils.file_utils import detect_media_type
 from app.utils.server_crypto import server_fernet
 from app.utils.url_guard import youtube_url
-from app.vectorstore.faiss_index import delete_index
+from app.vectorstore.search_index import delete_index
 
 logger = logging.getLogger(__name__)
 
