@@ -2,7 +2,7 @@
 #   uv pip compile requirements.in -o requirements.txt --python-version 3.13 --python-platform x86_64-unknown-linux-gnu --generate-hashes
 fastapi
 uvicorn
-pymongo>=4.13
+pymongo>=4.20.3
 asyncpg
 pgvector
 beanie==2.0.0
